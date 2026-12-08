@@ -34,6 +34,7 @@ private val NAV_ITEMS = listOf(
 
 @Composable
 fun MainScreen(vm: FinanceViewModel = viewModel()) {
+    val updateVm: UpdateViewModel = viewModel()
     val nav = rememberNavController()
     val backStack by nav.currentBackStackEntryAsState()
     val route = backStack?.destination?.route
@@ -63,14 +64,23 @@ fun MainScreen(vm: FinanceViewModel = viewModel()) {
     ) { padding ->
         NavHost(
             navController = nav,
-            startDestination = "dashboard",
+            startDestination = "splash",
             modifier = Modifier.padding(padding)
         ) {
+            composable("splash") {
+                SplashScreen {
+                    nav.navigate("dashboard") {
+                        popUpTo("splash") { inclusive = true }
+                        launchSingleTop = true
+                    }
+                }
+            }
             composable("dashboard") {
                 DashboardScreen(
                     vm = vm,
                     onAdd = { nav.navigate("add") },
-                    onOpen = { nav.navigate("edit/${it.id}") }
+                    onOpen = { nav.navigate("edit/${it.id}") },
+                    updateVm = updateVm
                 )
             }
             composable("transactions") {
