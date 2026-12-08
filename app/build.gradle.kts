@@ -12,10 +12,10 @@ val localProperties = Properties().apply {
     if (localFile.exists()) localFile.inputStream().use { load(it) }
 }
 val githubToken = localProperties.getProperty("github.token", "")
-val keystorePath = rootProject.file("keystore/keuangan-kantor.jks")
-val keystorePassword = localProperties.getProperty("keystore.password", "")
-val keystoreAlias = localProperties.getProperty("keystore.alias", "")
-val keyPassword = localProperties.getProperty("keystore.alias.password", "")
+val ksKeystorePath = rootProject.file("keystore/keuangan-kantor.jks")
+val ksStorePassword = localProperties.getProperty("keystore.password", "")
+val ksAlias = localProperties.getProperty("keystore.alias", "")
+val ksKeyPassword = localProperties.getProperty("keystore.alias.password", "").ifBlank { ksStorePassword }
 
 android {
     namespace = "id.zoldy.kantorkeuangan"
@@ -35,10 +35,10 @@ android {
 
     signingConfigs {
         create("release") {
-            storeFile = keystorePath
-            storePassword = keystorePassword
-            keyAlias = keystoreAlias
-            keyPassword = keyPassword
+            storeFile = ksKeystorePath
+            storePassword = ksStorePassword
+            keyAlias = ksAlias
+            keyPassword = ksKeyPassword
         }
     }
 
