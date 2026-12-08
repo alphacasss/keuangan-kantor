@@ -15,6 +15,8 @@ import id.zoldy.kantorkeuangan.updater.Version
 import id.zoldy.kantorkeuangan.updater.SharedPreferencesUpdatePreferences
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
@@ -69,8 +71,27 @@ class UpdateViewModel(application: Application) : AndroidViewModel(application) 
 
     fun download() {
         val info = _available.value ?: return
-        installer.download(info) { ok ->
-            if (!ok) openInBrowser()
+        val token = BuildConfig.GITHUB_TOKEN
+        if (token.isBlank()) {
+            openInBrowser()
+            return
+        }
+        _message.value = "Mengunduh pembaruan..."
+        viewModelScope.launch {
+            val file = try {
+                withContext(Dispatchers.IO) {
+                    installer.downloadAuthenticated(info, token)
+                }
+            } catch (e: Exception) {
+                _message.value = "Gagal mengunduh pembaruan: ${e.message ?: "jaringan"}"
+                return@launch
+            }
+            if (!installer.installFile(file)) {
+                file.delete()
+                openInBrowser()
+            } else {
+                _available.value = null
+            }
         }
     }
 
