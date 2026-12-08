@@ -25,6 +25,8 @@ class ApkInstaller(private val context: Context) {
         var connection: HttpURLConnection = (URL(info.apkUrl).openConnection() as HttpURLConnection)
         try {
             connection.instanceFollowRedirects = false
+            connection.connectTimeout = UpdatePolicy.CONNECT_TIMEOUT_MS
+            connection.readTimeout = UpdatePolicy.READ_TIMEOUT_MS
             var redirects = 0
             while (true) {
                 connection.requestMethod = "GET"
@@ -40,6 +42,8 @@ class ApkInstaller(private val context: Context) {
                         if (location.isNullOrBlank()) throw IOException("redirect tanpa Location")
                         connection = (URL(location).openConnection() as HttpURLConnection).apply {
                             instanceFollowRedirects = false
+                            connectTimeout = UpdatePolicy.CONNECT_TIMEOUT_MS
+                            readTimeout = UpdatePolicy.READ_TIMEOUT_MS
                         }
                         redirects++
                         check(redirects <= 5) { "redirect berlebihan" }
@@ -49,10 +53,10 @@ class ApkInstaller(private val context: Context) {
                 }
             }
             val total = connection.contentLengthLong
+            var done = 0L
             target.outputStream().use { out ->
                 connection.inputStream.use { input ->
                     val buffer = ByteArray(64 * 1024)
-                    var done = 0L
                     while (true) {
                         val read = input.read(buffer)
                         if (read == -1) break
@@ -63,6 +67,7 @@ class ApkInstaller(private val context: Context) {
                 }
             }
             check(target.length() > 0) { "file kosong" }
+            check(UpdatePolicy.downloadComplete(total, done)) { "unduhan terpotong" }
             return target
         } finally {
             runCatching { connection.disconnect() }
@@ -70,6 +75,8 @@ class ApkInstaller(private val context: Context) {
     }
 
     fun installFile(file: File): Boolean {
+        val canRequestInstalls = context.packageManager.canRequestPackageInstalls()
+        if (!UpdatePolicy.canInstall(canRequestInstalls)) return false
         val uri = FileProvider.getUriForFile(
             context,
             "${context.packageName}.fileprovider",
@@ -79,11 +86,15 @@ class ApkInstaller(private val context: Context) {
             setDataAndType(uri, "application/vnd.android.package-archive")
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        return try {
+        val dispatched = try {
             context.startActivity(intent)
             true
         } catch (e: Exception) {
             false
         }
+        return !UpdatePolicy.shouldFallbackToBrowser(
+            canRequestInstalls = canRequestInstalls,
+            intentDispatched = dispatched
+        )
     }
 }

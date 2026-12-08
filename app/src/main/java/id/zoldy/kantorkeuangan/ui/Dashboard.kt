@@ -133,7 +133,8 @@ fun DashboardScreen(
             info = updateAvailable,
             onDownload = { updateVm.download() },
             onSnooze = { updateVm.snooze() },
-            onOpenBrowser = { updateVm.openInBrowser() }
+            onOpenBrowser = { updateVm.openInBrowser() },
+            onDismiss = { updateVm.dismiss() }
         )
     }
 

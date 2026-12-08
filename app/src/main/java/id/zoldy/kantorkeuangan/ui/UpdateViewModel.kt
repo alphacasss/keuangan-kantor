@@ -69,6 +69,11 @@ class UpdateViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    /** Menutup dialog dengan back/tap di luar tidak boleh menunda update. */
+    fun dismiss() {
+        _available.value = null
+    }
+
     fun download() {
         val info = _available.value ?: return
         val token = BuildConfig.GITHUB_TOKEN
