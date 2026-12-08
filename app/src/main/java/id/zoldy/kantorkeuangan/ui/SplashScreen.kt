@@ -51,7 +51,7 @@ fun SplashScreen(onFinished: () -> Unit) {
         verticalArrangement = Arrangement.Center
     ) {
         Image(
-            painter = painterResource(R.mipmap.ic_launcher),
+            painter = painterResource(R.drawable.ic_launcher_foreground),
             contentDescription = "Logo Keuangan Kantor",
             modifier = Modifier
                 .scale(scale.value)
