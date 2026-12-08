@@ -53,7 +53,6 @@ import id.zoldy.kantorkeuangan.data.Transaction
 import id.zoldy.kantorkeuangan.model.categoryByKey
 import id.zoldy.kantorkeuangan.model.categoriesFor
 import id.zoldy.kantorkeuangan.util.rupiah
-import id.zoldy.kantorkeuangan.util.startOfDayMillis
 import id.zoldy.kantorkeuangan.util.tanggal
 import kotlinx.coroutines.launch
 import java.time.Instant
@@ -109,7 +108,10 @@ fun AddEditScreen(
 
     val datePickerState = key(dateDay) {
         rememberDatePickerState(
-            initialSelectedDateMillis = startOfDayMillis(LocalDate.ofEpochDay(dateDay))
+            initialSelectedDateMillis = LocalDate.ofEpochDay(dateDay)
+                .atStartOfDay(ZoneOffset.UTC)
+                .toInstant()
+                .toEpochMilli()
         )
     }
 
