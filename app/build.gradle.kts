@@ -1,9 +1,21 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
     id("com.google.devtools.ksp")
 }
+
+val localProperties = Properties().apply {
+    val localFile = rootProject.file("local.properties")
+    if (localFile.exists()) localFile.inputStream().use { load(it) }
+}
+val githubToken = localProperties.getProperty("github.token", "")
+val keystorePath = rootProject.file("keystore/keuangan-kantor.jks")
+val keystorePassword = localProperties.getProperty("keystore.password", "")
+val keystoreAlias = localProperties.getProperty("keystore.alias", "")
+val keyPassword = localProperties.getProperty("keystore.alias.password", "")
 
 android {
     namespace = "id.zoldy.kantorkeuangan"
@@ -13,16 +25,27 @@ android {
         applicationId = "id.zoldy.kantorkeuangan"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 10100
+        versionName = "1.1.0"
+        buildConfigField("String", "GITHUB_TOKEN", "\"$githubToken\"")
         vectorDrawables {
             useSupportLibrary = true
+        }
+    }
+
+    signingConfigs {
+        create("release") {
+            storeFile = keystorePath
+            storePassword = keystorePassword
+            keyAlias = keystoreAlias
+            keyPassword = keyPassword
         }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("release")
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -41,6 +64,7 @@ android {
 
     buildFeatures {
         compose = true
+        buildConfig = true
     }
 
     packaging {
@@ -79,4 +103,5 @@ dependencies {
     debugImplementation("androidx.compose.ui:ui-tooling")
 
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
 }
