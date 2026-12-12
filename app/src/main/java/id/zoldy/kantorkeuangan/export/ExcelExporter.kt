@@ -3,6 +3,7 @@ package id.zoldy.kantorkeuangan.export
 import id.zoldy.kantorkeuangan.data.Transaction
 import id.zoldy.kantorkeuangan.model.Category
 import id.zoldy.kantorkeuangan.model.categoryByKey
+import id.zoldy.kantorkeuangan.util.ReceiptStore
 import org.apache.poi.ss.usermodel.BorderStyle
 import org.apache.poi.ss.util.CellRangeAddress
 import org.apache.poi.ss.usermodel.CellStyle
@@ -11,7 +12,9 @@ import org.apache.poi.ss.usermodel.HorizontalAlignment
 import org.apache.poi.ss.usermodel.IndexedColors
 import org.apache.poi.ss.usermodel.VerticalAlignment
 import org.apache.poi.ss.usermodel.Workbook
+import org.apache.poi.xssf.usermodel.XSSFClientAnchor
 import org.apache.poi.xssf.usermodel.XSSFWorkbook
+import java.io.File
 import java.io.OutputStream
 import java.time.Instant
 import java.time.LocalDate
@@ -28,7 +31,12 @@ object ExcelExporter {
     private val shortDate = DateTimeFormatter.ofPattern("dd/MM/yyyy", locale)
     private val stamp = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm", locale)
 
-    fun write(out: OutputStream, month: YearMonth, all: List<Transaction>) {
+    fun write(
+        out: OutputStream,
+        month: YearMonth,
+        all: List<Transaction>,
+        receiptsDir: File
+    ) {
         val from = month.atDay(1).toEpochDay()
         val to = month.atEndOfMonth().toEpochDay()
         val monthItems = all
@@ -43,7 +51,7 @@ object ExcelExporter {
             val kategori = wb.createSheet("Kategori")
             writeKategori(s, kategori, month, monthItems)
             val detail = wb.createSheet("Transaksi")
-            writeDetail(wb, s, detail, allSorted)
+            writeDetail(wb, s, detail, allSorted, receiptsDir)
 
             (wb as XSSFWorkbook).properties.coreProperties.apply {
                 setSubjectProperty("Rekap keuangan kantor")
@@ -308,7 +316,8 @@ object ExcelExporter {
         wb: Workbook,
         s: Styles,
         sheet: org.apache.poi.ss.usermodel.Sheet,
-        items: List<Transaction>
+        items: List<Transaction>,
+        receiptsDir: File
     ) {
         sheet.setColumnWidth(0, 5 * 256)
         sheet.setColumnWidth(1, 13 * 256)
@@ -317,6 +326,7 @@ object ExcelExporter {
         sheet.setColumnWidth(4, 42 * 256)
         sheet.setColumnWidth(5, 18 * 256)
         sheet.setColumnWidth(6, 18 * 256)
+        sheet.setColumnWidth(7, 24 * 256)
 
         sheet.addMergedRegion(CellRangeAddress(0, 0, 0, 6))
         sheet.createRow(0).createCell(0).apply {
@@ -330,7 +340,7 @@ object ExcelExporter {
         }
 
         val header = sheet.createRow(3)
-        listOf("No", "Tanggal", "Kategori", "Jenis", "Keterangan", "Nominal", "Saldo").forEachIndexed { index, label ->
+        listOf("No", "Tanggal", "Kategori", "Jenis", "Keterangan", "Nominal", "Saldo", "Struk").forEachIndexed { index, label ->
             header.createCell(index).apply {
                 setCellValue(label)
                 cellStyle = s.header
@@ -370,6 +380,18 @@ object ExcelExporter {
             row.createCell(6).apply {
                 setCellValue(running.toDouble())
                 cellStyle = s.amount
+            }
+
+            val receiptName = tx.receiptFile
+            if (!receiptName.isNullOrBlank() && !receiptName.contains('/') && !receiptName.contains('\\')) {
+                runCatching {
+                    val bytes = ReceiptStore.thumbnailBytes(File(receiptsDir, receiptName))
+                        ?: return@runCatching
+                    val pictureId = wb.addPicture(bytes, Workbook.PICTURE_TYPE_JPEG)
+                    val anchor = XSSFClientAnchor(0, 0, 0, 0, 7, row.rowNum, 8, row.rowNum + 1)
+                    sheet.createDrawingPatriarch().createPicture(anchor, pictureId)
+                    row.heightInPoints = 84f
+                }
             }
         }
 

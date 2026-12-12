@@ -1,12 +1,24 @@
 package id.zoldy.kantorkeuangan.ui
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -32,6 +44,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -44,22 +57,33 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.FileProvider
+import id.zoldy.kantorkeuangan.BuildConfig
 import id.zoldy.kantorkeuangan.data.Transaction
 import id.zoldy.kantorkeuangan.model.categoryByKey
 import id.zoldy.kantorkeuangan.model.categoriesFor
+import id.zoldy.kantorkeuangan.util.ReceiptStore
 import id.zoldy.kantorkeuangan.util.rupiah
 import id.zoldy.kantorkeuangan.util.tanggal
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun AddEditScreen(
     vm: FinanceViewModel,
@@ -77,6 +101,9 @@ fun AddEditScreen(
         }
     }
 
+    val context = LocalContext.current
+    val receiptStore = remember { ReceiptStore(context.applicationContext) }
+
     var type by remember(transactionId) { mutableIntStateOf(1) }
     var amountText by remember(transactionId) { mutableStateOf("") }
     var categoryKey by remember(transactionId) { mutableStateOf("pendapatan") }
@@ -86,6 +113,20 @@ fun AddEditScreen(
     var showPicker by remember { mutableStateOf(false) }
     var error by remember(transactionId) { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
+
+    var receiptFile by remember(transactionId) { mutableStateOf<String?>(null) }
+    var pendingName by remember(transactionId) { mutableStateOf<String?>(null) }
+    var receiptRemoved by remember(transactionId) { mutableStateOf(false) }
+
+    // File pending yang ditinggalkan tanpa Simpan dibersihkan saat layar dibubarkan.
+    // Tangkap nilainya saat efek didaftarkan: onDispose harus menghapus nama yang
+    // dimiliki efek itu, bukan nama terbaru yang kebetulan dibaca saat pembubaran.
+    DisposableEffect(pendingName) {
+        val name = pendingName
+        onDispose {
+            if (!name.isNullOrBlank()) receiptStore.delete(name)
+        }
+    }
 
     val current = editTx
     val isEdit = current != null
@@ -98,6 +139,9 @@ fun AddEditScreen(
             categoryKey = tx.category
             note = tx.note
             dateDay = tx.dateEpochDay
+            receiptFile = tx.receiptFile
+            pendingName = null
+            receiptRemoved = false
             loadedId = tx.id
         }
     }
@@ -105,6 +149,77 @@ fun AddEditScreen(
     val amount = amountText.filter { it.isDigit() }.toLongOrNull() ?: 0L
     val valid = amount > 0 && categoryKey.isNotEmpty()
     val scope = rememberCoroutineScope()
+
+    var cameraFile by remember(transactionId) { mutableStateOf<File?>(null) }
+    val takePictureLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.TakePicture()
+    ) { success ->
+        val file = cameraFile ?: return@rememberLauncherForActivityResult
+        if (!success) {
+            receiptStore.delete(file.name)
+            return@rememberLauncherForActivityResult
+        }
+        scope.launch {
+            val normalized = withContext(Dispatchers.IO) {
+                receiptStore.normalizeInPlace(file)
+            }
+            if (normalized) {
+                pendingName = file.name
+                receiptRemoved = false
+                error = null
+            } else {
+                receiptStore.delete(file.name)
+                error = "Gagal menyimpan foto struk"
+            }
+        }
+    }
+
+    val pickMediaLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            val name = withContext(Dispatchers.IO) { receiptStore.saveFromUri(uri) }
+            if (name != null) {
+                pendingName = name
+                receiptRemoved = false
+                error = null
+            } else {
+                error = "Gagal membaca foto struk"
+            }
+        }
+    }
+
+    val shownReceiptName = pendingName ?: receiptFile
+    val receiptBitmap by produceState<Bitmap?>(initialValue = null, shownReceiptName, receiptRemoved) {
+        value = if (!receiptRemoved && shownReceiptName != null) {
+            withContext(Dispatchers.IO) {
+                receiptStore.get(shownReceiptName)?.let { BitmapFactory.decodeFile(it.path) }
+            }
+        } else {
+            null
+        }
+    }
+
+    val amountBringIntoView = remember { BringIntoViewRequester() }
+    val amountInteraction = remember { MutableInteractionSource() }
+    val amountFocused by amountInteraction.collectIsFocusedAsState()
+    LaunchedEffect(amountFocused) {
+        if (amountFocused) {
+            delay(100)
+            amountBringIntoView.bringIntoView()
+        }
+    }
+
+    val noteBringIntoView = remember { BringIntoViewRequester() }
+    val noteInteraction = remember { MutableInteractionSource() }
+    val noteFocused by noteInteraction.collectIsFocusedAsState()
+    LaunchedEffect(noteFocused) {
+        if (noteFocused) {
+            delay(100)
+            noteBringIntoView.bringIntoView()
+        }
+    }
 
     val datePickerState = key(dateDay) {
         rememberDatePickerState(
@@ -149,6 +264,18 @@ fun AddEditScreen(
             return
         }
         val original = editTx
+        val chosen = ReceiptStore.resolveFinalName(receiptFile, pendingName, receiptRemoved)
+        val finalName = if (chosen == pendingName && pendingName != null) {
+            val promoted = receiptStore.promotePending(pendingName!!)
+            if (promoted == null) {
+                error = "Gagal menyimpan struk"
+                saving = false
+                return
+            }
+            promoted
+        } else {
+            chosen
+        }
         val toSave = Transaction(
             id = original?.id ?: 0L,
             type = type,
@@ -156,22 +283,34 @@ fun AddEditScreen(
             category = categoryKey,
             note = note.trim(),
             dateEpochDay = dateDay,
-            createdAt = original?.createdAt ?: System.currentTimeMillis()
+            createdAt = original?.createdAt ?: System.currentTimeMillis(),
+            receiptFile = finalName
         )
         error = null
         saving = true
         scope.launch {
-            if (original == null) {
-                vm.add(toSave)
-            } else {
-                vm.update(toSave)
+            try {
+                val write = if (original == null) vm.add(toSave) else vm.update(toSave)
+                write.await()
+            } catch (e: Exception) {
+                error = "Gagal menyimpan transaksi"
+                saving = false
+                return@launch
             }
+            // Hapus berkas lama hanya setelah penulisan DB terkonfirmasi berhasil.
+            if (finalName != original?.receiptFile) {
+                receiptStore.delete(original?.receiptFile)
+            }
+            pendingName = null
+            receiptFile = finalName
+            receiptRemoved = false
             saving = false
             onSaved()
         }
     }
 
     Scaffold(
+        modifier = Modifier.imePadding(),
         topBar = {
             TopAppBar(
                 title = { Text(if (isEdit) "Edit Transaksi" else "Transaksi Baru") },
@@ -258,7 +397,10 @@ fun AddEditScreen(
             OutlinedTextField(
                 value = amountText,
                 onValueChange = { amountText = it.filter { c -> c.isDigit() }.take(15) },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .bringIntoViewRequester(amountBringIntoView),
+                interactionSource = amountInteraction,
                 label = { Text("Nominal (Rp)") },
                 placeholder = { Text("0") },
                 singleLine = true,
@@ -306,12 +448,88 @@ fun AddEditScreen(
             OutlinedTextField(
                 value = note,
                 onValueChange = { note = it.take(120) },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .bringIntoViewRequester(noteBringIntoView),
+                interactionSource = noteInteraction,
                 label = { Text("Catatan (opsional)") },
                 placeholder = { Text("Keterangan singkat") },
                 minLines = 2,
                 maxLines = 4
             )
+
+            FieldLabel("Struk (opsional)")
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                )
+            ) {
+                Column(modifier = Modifier.padding(12.dp)) {
+                    if (!receiptRemoved && shownReceiptName != null) {
+                        receiptBitmap?.let { bitmap ->
+                            Image(
+                                bitmap = bitmap.asImageBitmap(),
+                                contentDescription = "Pratinjau struk",
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(160.dp)
+                                    .clip(RoundedCornerShape(12.dp)),
+                                contentScale = ContentScale.Crop
+                            )
+                            Spacer(Modifier.height(8.dp))
+                        }
+                    } else if (receiptRemoved) {
+                        Text(
+                            text = "Struk akan dihapus saat disimpan.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Spacer(Modifier.height(8.dp))
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                val file = receiptStore.createPendingFile()
+                                cameraFile = file
+                                val uri = FileProvider.getUriForFile(
+                                    context,
+                                    "${BuildConfig.APPLICATION_ID}.fileprovider",
+                                    file
+                                )
+                                takePictureLauncher.launch(uri)
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Ambil Foto")
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                pickMediaLauncher.launch(
+                                    PickVisualMediaRequest(
+                                        ActivityResultContracts.PickVisualMedia.ImageOnly
+                                    )
+                                )
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Pilih dari Galeri")
+                        }
+                    }
+                    Spacer(Modifier.height(4.dp))
+                    OutlinedButton(
+                        onClick = {
+                            pendingName?.let { receiptStore.delete(it) }
+                            pendingName = null
+                            receiptRemoved = true
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("Hapus Struk")
+                    }
+                }
+            }
 
             if (error != null) {
                 Text(

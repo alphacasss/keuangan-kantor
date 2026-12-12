@@ -1,4 +1,7 @@
 import java.util.Properties
+import org.gradle.api.GradleException
+import org.gradle.jvm.toolchain.JavaLanguageVersion
+import org.gradle.jvm.toolchain.JavaToolchainService
 
 plugins {
     id("com.android.application")
@@ -25,8 +28,8 @@ android {
         applicationId = "id.zoldy.kantorkeuangan"
         minSdk = 26
         targetSdk = 35
-        versionCode = 10100
-        versionName = "1.1.0"
+        versionCode = 10200
+        versionName = "1.2.0"
         buildConfigField("String", "GITHUB_TOKEN", "\"$githubToken\"")
         vectorDrawables {
             useSupportLibrary = true
@@ -78,6 +81,39 @@ android {
     }
 }
 
+java {
+    toolchain {
+        languageVersion.set(JavaLanguageVersion.of(17))
+    }
+}
+
+// Unit-test compile classpath is the Android stub jar, which hides JDK desktop
+// classes. Expose java.desktop to tests so fixtures can be generated with ImageIO.
+// Resolve the jmod from the declared Java 17 toolchain instead of the Gradle
+// daemon's java.home, and fail loudly if the module is genuinely missing.
+val javaDesktopJmod = extensions.getByType<JavaToolchainService>()
+    .launcherFor { languageVersion.set(JavaLanguageVersion.of(17)) }
+    .map { launcher ->
+        val jmod = launcher.metadata.installationPath.file("jmods/java.desktop.jmod").asFile
+        if (!jmod.isFile) {
+            throw GradleException(
+                "Java 17 toolchain is missing java.desktop module: ${jmod.absolutePath}. " +
+                    "Install a full JDK 17 (including jmods/java.desktop.jmod) to run unit tests."
+            )
+        }
+        jmod
+    }
+
+val javaDesktopClasses by tasks.registering(Jar::class) {
+    archiveFileName.set("java-desktop-classes.jar")
+    destinationDirectory.set(layout.buildDirectory.dir("jdk-desktop"))
+    from(zipTree(javaDesktopJmod)) {
+        include("classes/**")
+        exclude("classes/module-info.class")
+        eachFile { path = path.removePrefix("classes/") }
+    }
+}
+
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2024.10.01"))
     implementation("androidx.core:core-ktx:1.13.1")
@@ -104,4 +140,5 @@ dependencies {
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
+    testImplementation(files(javaDesktopClasses))
 }

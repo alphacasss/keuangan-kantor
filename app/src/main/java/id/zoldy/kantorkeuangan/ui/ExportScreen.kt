@@ -38,6 +38,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.File
 
 private val XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
@@ -76,7 +77,14 @@ fun ExportScreen(vm: FinanceViewModel) {
                 runCatching {
                     val stream = context.contentResolver.openOutputStream(uri)
                         ?: error("Tidak dapat membuka lokasi file")
-                    stream.use { ExcelExporter.write(it, monthSnapshot, allSnapshot) }
+                    stream.use {
+                        ExcelExporter.write(
+                            it,
+                            monthSnapshot,
+                            allSnapshot,
+                            File(context.filesDir, "receipts")
+                        )
+                    }
                     true
                 }.getOrDefault(false)
             }
@@ -109,7 +117,8 @@ fun ExportScreen(vm: FinanceViewModel) {
                 fontWeight = FontWeight.Bold
             )
             Text(
-                text = "Pilih lokasi penyimpanan. File punya 3 lembar: Rekap, Kategori, Transaksi.",
+                text = "Pilih lokasi penyimpanan. " +
+                    "File punya 3 lembar: Rekap, Kategori, Transaksi. Sheet Transaksi punya kolom Struk berisi foto struk yang ditanam di baris.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 4.dp)
