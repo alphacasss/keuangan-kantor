@@ -119,9 +119,12 @@ fun AddEditScreen(
     var receiptRemoved by remember(transactionId) { mutableStateOf(false) }
 
     // File pending yang ditinggalkan tanpa Simpan dibersihkan saat layar dibubarkan.
+    // Tangkap nilainya saat efek didaftarkan: onDispose harus menghapus nama yang
+    // dimiliki efek itu, bukan nama terbaru yang kebetulan dibaca saat pembubaran.
     DisposableEffect(pendingName) {
+        val name = pendingName
         onDispose {
-            if (pendingName != null) receiptStore.delete(pendingName)
+            if (!name.isNullOrBlank()) receiptStore.delete(name)
         }
     }
 
@@ -286,8 +289,15 @@ fun AddEditScreen(
         error = null
         saving = true
         scope.launch {
-            val job = if (original == null) vm.add(toSave) else vm.update(toSave)
-            job.join()
+            try {
+                val write = if (original == null) vm.add(toSave) else vm.update(toSave)
+                write.await()
+            } catch (e: Exception) {
+                error = "Gagal menyimpan transaksi"
+                saving = false
+                return@launch
+            }
+            // Hapus berkas lama hanya setelah penulisan DB terkonfirmasi berhasil.
             if (finalName != original?.receiptFile) {
                 receiptStore.delete(original?.receiptFile)
             }

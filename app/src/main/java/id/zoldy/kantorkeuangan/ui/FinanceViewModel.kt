@@ -7,7 +7,9 @@ import id.zoldy.kantorkeuangan.data.AppDatabase
 import id.zoldy.kantorkeuangan.data.FinanceRepository
 import id.zoldy.kantorkeuangan.data.Transaction
 import id.zoldy.kantorkeuangan.util.ReceiptStore
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -41,11 +43,11 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
         _month.value = _month.value.plusMonths(delta.toLong())
     }
 
-    fun add(transaction: Transaction): Job = viewModelScope.launch {
+    fun add(transaction: Transaction): Deferred<Unit> = viewModelScope.async {
         repo.add(transaction)
     }
 
-    fun update(transaction: Transaction): Job = viewModelScope.launch {
+    fun update(transaction: Transaction): Deferred<Unit> = viewModelScope.async {
         repo.update(transaction)
     }
 
