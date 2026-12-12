@@ -15,17 +15,11 @@ abstract class AppDatabase : RoomDatabase() {
     companion object {
         const val ADD_RECEIPT_COLUMN_SQL = "ALTER TABLE transactions ADD COLUMN receiptFile TEXT"
 
-        /** Room 2.7.x names these startVersion/endVersion; keep the documented 1 -> 2 aliases. */
-        class ReceiptMigration : Migration(1, 2) {
-            val fromVersion: Int = startVersion
-            val toVersion: Int = endVersion
-
+        val MIGRATION_1_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(ADD_RECEIPT_COLUMN_SQL)
             }
         }
-
-        val MIGRATION_1_2 = ReceiptMigration()
 
         @Volatile
         private var instance: AppDatabase? = null

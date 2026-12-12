@@ -6,8 +6,8 @@ import org.junit.Test
 
 class AppDatabaseMigrationTest {
     @Test fun `migrasi 1 ke 2 menambah kolom receiptFile`() {
-        assertEquals(1, AppDatabase.MIGRATION_1_2.fromVersion)
-        assertEquals(2, AppDatabase.MIGRATION_1_2.toVersion)
+        assertEquals(1, AppDatabase.MIGRATION_1_2.startVersion)
+        assertEquals(2, AppDatabase.MIGRATION_1_2.endVersion)
         assertEquals(
             "ALTER TABLE transactions ADD COLUMN receiptFile TEXT",
             AppDatabase.ADD_RECEIPT_COLUMN_SQL
