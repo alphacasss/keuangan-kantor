@@ -18,7 +18,10 @@ object ReleaseParser {
                 val asset = assets.optJSONObject(i) ?: continue
                 val name = asset.optString("name", "")
                 if (APK_ASSET.matches(name)) {
-                    val url = asset.optString("browser_download_url", "").trim()
+                    // URL API menerima Authorization Bearer lalu redirect ke CDN;
+                    // browser_download_url mengembalikan 404 untuk repo private dengan PAT.
+                    val url = asset.optString("url", "").trim()
+                        .ifEmpty { asset.optString("browser_download_url", "").trim() }
                     if (url.isNotEmpty()) {
                         apkUrl = url
                         break
