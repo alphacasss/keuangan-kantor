@@ -4,13 +4,29 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
-@Database(entities = [Transaction::class], version = 1, exportSchema = false)
+@Database(entities = [Transaction::class], version = 2, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
 
     abstract fun financeDao(): FinanceDao
 
     companion object {
+        const val ADD_RECEIPT_COLUMN_SQL = "ALTER TABLE transactions ADD COLUMN receiptFile TEXT"
+
+        /** Room 2.7.x names these startVersion/endVersion; keep the documented 1 -> 2 aliases. */
+        class ReceiptMigration : Migration(1, 2) {
+            val fromVersion: Int = startVersion
+            val toVersion: Int = endVersion
+
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(ADD_RECEIPT_COLUMN_SQL)
+            }
+        }
+
+        val MIGRATION_1_2 = ReceiptMigration()
+
         @Volatile
         private var instance: AppDatabase? = null
 
@@ -20,7 +36,7 @@ abstract class AppDatabase : RoomDatabase() {
                     context.applicationContext,
                     AppDatabase::class.java,
                     "keuangan_kantor.db"
-                ).build().also { instance = it }
+                ).addMigrations(MIGRATION_1_2).build().also { instance = it }
             }
     }
 }

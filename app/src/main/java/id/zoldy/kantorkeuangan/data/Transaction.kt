@@ -13,5 +13,6 @@ data class Transaction(
     val category: String,
     val note: String,
     val dateEpochDay: Long,
-    val createdAt: Long = 0L
+    val createdAt: Long = 0L,
+    val receiptFile: String? = null
 )
