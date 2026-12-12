@@ -78,6 +78,18 @@ android {
     }
 }
 
+// Unit-test compile classpath is the Android stub jar, which hides JDK desktop
+// classes. Expose java.desktop to tests so fixtures can be generated with ImageIO.
+val javaDesktopClasses by tasks.registering(Jar::class) {
+    archiveFileName.set("java-desktop-classes.jar")
+    destinationDirectory.set(layout.buildDirectory.dir("jdk-desktop"))
+    from(zipTree(file("${System.getProperty("java.home")}/jmods/java.desktop.jmod"))) {
+        include("classes/**")
+        exclude("classes/module-info.class")
+        eachFile { path = path.removePrefix("classes/") }
+    }
+}
+
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2024.10.01"))
     implementation("androidx.core:core-ktx:1.13.1")
@@ -104,4 +116,5 @@ dependencies {
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
+    testImplementation(files(javaDesktopClasses))
 }
