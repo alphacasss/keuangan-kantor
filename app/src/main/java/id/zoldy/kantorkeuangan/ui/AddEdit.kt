@@ -1,12 +1,18 @@
 package id.zoldy.kantorkeuangan.ui
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -54,12 +60,13 @@ import id.zoldy.kantorkeuangan.model.categoryByKey
 import id.zoldy.kantorkeuangan.model.categoriesFor
 import id.zoldy.kantorkeuangan.util.rupiah
 import id.zoldy.kantorkeuangan.util.tanggal
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun AddEditScreen(
     vm: FinanceViewModel,
@@ -105,6 +112,26 @@ fun AddEditScreen(
     val amount = amountText.filter { it.isDigit() }.toLongOrNull() ?: 0L
     val valid = amount > 0 && categoryKey.isNotEmpty()
     val scope = rememberCoroutineScope()
+
+    val amountBringIntoView = remember { BringIntoViewRequester() }
+    val amountInteraction = remember { MutableInteractionSource() }
+    val amountFocused by amountInteraction.collectIsFocusedAsState()
+    LaunchedEffect(amountFocused) {
+        if (amountFocused) {
+            delay(100)
+            amountBringIntoView.bringIntoView()
+        }
+    }
+
+    val noteBringIntoView = remember { BringIntoViewRequester() }
+    val noteInteraction = remember { MutableInteractionSource() }
+    val noteFocused by noteInteraction.collectIsFocusedAsState()
+    LaunchedEffect(noteFocused) {
+        if (noteFocused) {
+            delay(100)
+            noteBringIntoView.bringIntoView()
+        }
+    }
 
     val datePickerState = key(dateDay) {
         rememberDatePickerState(
@@ -172,6 +199,7 @@ fun AddEditScreen(
     }
 
     Scaffold(
+        modifier = Modifier.imePadding(),
         topBar = {
             TopAppBar(
                 title = { Text(if (isEdit) "Edit Transaksi" else "Transaksi Baru") },
@@ -258,7 +286,10 @@ fun AddEditScreen(
             OutlinedTextField(
                 value = amountText,
                 onValueChange = { amountText = it.filter { c -> c.isDigit() }.take(15) },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .bringIntoViewRequester(amountBringIntoView),
+                interactionSource = amountInteraction,
                 label = { Text("Nominal (Rp)") },
                 placeholder = { Text("0") },
                 singleLine = true,
@@ -306,7 +337,10 @@ fun AddEditScreen(
             OutlinedTextField(
                 value = note,
                 onValueChange = { note = it.take(120) },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .bringIntoViewRequester(noteBringIntoView),
+                interactionSource = noteInteraction,
                 label = { Text("Catatan (opsional)") },
                 placeholder = { Text("Keterangan singkat") },
                 minLines = 2,
