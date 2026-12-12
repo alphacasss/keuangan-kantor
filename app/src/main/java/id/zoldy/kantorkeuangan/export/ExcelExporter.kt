@@ -31,12 +31,11 @@ object ExcelExporter {
     private val shortDate = DateTimeFormatter.ofPattern("dd/MM/yyyy", locale)
     private val stamp = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm", locale)
 
-    // receiptsDir default is transitional: ExportScreen passes the real directory in a later task.
     fun write(
         out: OutputStream,
         month: YearMonth,
         all: List<Transaction>,
-        receiptsDir: File = File("receipts")
+        receiptsDir: File
     ) {
         val from = month.atDay(1).toEpochDay()
         val to = month.atEndOfMonth().toEpochDay()

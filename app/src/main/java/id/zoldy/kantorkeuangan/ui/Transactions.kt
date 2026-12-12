@@ -269,13 +269,20 @@ fun TransactionRow(tx: Transaction, onClick: () -> Unit) {
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
-                Text(
-                    text = category.label,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = category.label,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (tx.receiptFile != null) {
+                        Spacer(Modifier.width(4.dp))
+                        Text(text = "🧾", fontSize = 12.sp)
+                    }
+                }
                 Text(
                     text = if (tx.note.isNotBlank()) tx.note else "Tanpa catatan",
                     style = MaterialTheme.typography.bodySmall,
