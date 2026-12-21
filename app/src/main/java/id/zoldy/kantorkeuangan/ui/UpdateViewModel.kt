@@ -93,7 +93,11 @@ class UpdateViewModel(application: Application) : AndroidViewModel(application) 
             }
             if (!installer.installFile(file)) {
                 file.delete()
-                openInBrowser()
+                if (installer.requestInstallPermission()) {
+                    _message.value = "Izinkan instalasi dari sumber ini di Pengaturan, lalu tekan Unduh lagi."
+                } else {
+                    openInBrowser()
+                }
             } else {
                 _available.value = null
             }
