@@ -192,12 +192,21 @@ fun MainScreen(vm: FinanceViewModel = viewModel()) {
             composable("report") {
                 ReportScreen(vm = vm, onBack = { nav.popBackStack() })
             }
-            composable("add") {
+            composable(
+                route = "add?duplicateId={duplicateId}",
+                arguments = listOf(navArgument("duplicateId") {
+                    type = NavType.LongType
+                    defaultValue = 0L
+                })
+            ) { entry ->
+                val duplicateId = entry.arguments?.getLong("duplicateId") ?: 0L
                 AddEditScreen(
                     vm = vm,
                     transactionId = null,
+                    duplicateId = duplicateId.takeIf { it != 0L },
                     onBack = { nav.popBackStack() },
-                    onSaved = { nav.popBackStack() }
+                    onSaved = { nav.popBackStack() },
+                    onDuplicate = { nav.navigate("add?duplicateId=$it") }
                 )
             }
             composable(
@@ -209,7 +218,8 @@ fun MainScreen(vm: FinanceViewModel = viewModel()) {
                     vm = vm,
                     transactionId = id,
                     onBack = { nav.popBackStack() },
-                    onSaved = { nav.popBackStack() }
+                    onSaved = { nav.popBackStack() },
+                    onDuplicate = { nav.navigate("add?duplicateId=$it") }
                 )
             }
         }

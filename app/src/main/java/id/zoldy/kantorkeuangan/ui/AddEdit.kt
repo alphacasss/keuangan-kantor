@@ -26,6 +26,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -68,9 +69,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.zoldy.kantorkeuangan.BuildConfig
 import id.zoldy.kantorkeuangan.data.Transaction
-import id.zoldy.kantorkeuangan.model.categoryByKey
 import id.zoldy.kantorkeuangan.model.categoriesFor
 import id.zoldy.kantorkeuangan.util.ReceiptStore
 import id.zoldy.kantorkeuangan.util.rupiah
@@ -89,13 +90,20 @@ import java.time.ZoneOffset
 fun AddEditScreen(
     vm: FinanceViewModel,
     transactionId: Long?,
+    duplicateId: Long? = null,
     onBack: () -> Unit,
-    onSaved: () -> Unit
+    onSaved: () -> Unit,
+    onDuplicate: (Long) -> Unit
 ) {
-    var loaded by remember(transactionId) { mutableStateOf(transactionId == null) }
-    val editTx by produceState<Transaction?>(initialValue = null, transactionId) {
-        if (transactionId != null) {
-            vm.observeById(transactionId).collect {
+    val sourceId = transactionId ?: duplicateId
+    val isEdit = transactionId != null
+    val isDuplicate = duplicateId != null
+    val categories by vm.categories.collectAsStateWithLifecycle()
+
+    var loaded by remember(sourceId) { mutableStateOf(sourceId == null) }
+    val editTx by produceState<Transaction?>(initialValue = null, sourceId) {
+        if (sourceId != null) {
+            vm.observeById(sourceId).collect {
                 value = it
                 loaded = true
             }
@@ -105,19 +113,20 @@ fun AddEditScreen(
     val context = LocalContext.current
     val receiptStore = remember { ReceiptStore(context.applicationContext) }
 
-    var type by remember(transactionId) { mutableIntStateOf(1) }
-    var amountText by remember(transactionId) { mutableStateOf("") }
-    var categoryKey by remember(transactionId) { mutableStateOf("pendapatan") }
-    var note by remember(transactionId) { mutableStateOf("") }
-    var dateDay by remember(transactionId) { mutableLongStateOf(LocalDate.now().toEpochDay()) }
-    var loadedId by remember(transactionId) { mutableStateOf<Long?>(null) }
+    var type by remember(sourceId) { mutableIntStateOf(1) }
+    var amountText by remember(sourceId) { mutableStateOf("") }
+    var categoryKey by remember(sourceId) { mutableStateOf("pendapatan") }
+    var note by remember(sourceId) { mutableStateOf("") }
+    var dateDay by remember(sourceId) { mutableLongStateOf(LocalDate.now().toEpochDay()) }
+    var loadedId by remember(sourceId) { mutableStateOf<Long?>(null) }
     var showPicker by remember { mutableStateOf(false) }
-    var error by remember(transactionId) { mutableStateOf<String?>(null) }
+    var showDeleteConfirm by remember { mutableStateOf(false) }
+    var error by remember(sourceId) { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
 
-    var receiptFile by remember(transactionId) { mutableStateOf<String?>(null) }
-    var pendingName by remember(transactionId) { mutableStateOf<String?>(null) }
-    var receiptRemoved by remember(transactionId) { mutableStateOf(false) }
+    var receiptFile by remember(sourceId) { mutableStateOf<String?>(null) }
+    var pendingName by remember(sourceId) { mutableStateOf<String?>(null) }
+    var receiptRemoved by remember(sourceId) { mutableStateOf(false) }
 
     // File pending yang ditinggalkan tanpa Simpan dibersihkan saat layar dibubarkan.
     // Tangkap nilainya saat efek didaftarkan: onDispose harus menghapus nama yang
@@ -130,7 +139,6 @@ fun AddEditScreen(
     }
 
     val current = editTx
-    val isEdit = current != null
 
     LaunchedEffect(editTx?.id) {
         val tx = editTx ?: return@LaunchedEffect
@@ -139,10 +147,17 @@ fun AddEditScreen(
             amountText = tx.amount.toString()
             categoryKey = tx.category
             note = tx.note
-            dateDay = tx.dateEpochDay
-            receiptFile = tx.receiptFile
-            pendingName = null
-            receiptRemoved = false
+            if (isDuplicate) {
+                dateDay = LocalDate.now().toEpochDay()
+                receiptFile = null
+                pendingName = null
+                receiptRemoved = false
+            } else {
+                dateDay = tx.dateEpochDay
+                receiptFile = tx.receiptFile
+                pendingName = null
+                receiptRemoved = false
+            }
             loadedId = tx.id
         }
     }
@@ -151,7 +166,7 @@ fun AddEditScreen(
     val valid = amount > 0 && categoryKey.isNotEmpty()
     val scope = rememberCoroutineScope()
 
-    var cameraFile by remember(transactionId) { mutableStateOf<File?>(null) }
+    var cameraFile by remember(sourceId) { mutableStateOf<File?>(null) }
     val takePictureLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.TakePicture()
     ) { success ->
@@ -264,7 +279,7 @@ fun AddEditScreen(
             error = "Nominal harus lebih dari 0"
             return
         }
-        val original = editTx
+        val original = if (isEdit) editTx else null
         val chosen = ReceiptStore.resolveFinalName(receiptFile, pendingName, receiptRemoved)
         val finalName = if (chosen == pendingName && pendingName != null) {
             val promoted = receiptStore.promotePending(pendingName!!)
@@ -310,14 +325,53 @@ fun AddEditScreen(
         }
     }
 
+    if (showDeleteConfirm) {
+        AlertDialog(
+            onDismissRequest = { showDeleteConfirm = false },
+            title = { Text("Hapus transaksi ini?") },
+            text = { Text("Transaksi akan dihapus. Kamu bisa membatalkannya lewat tombol Urungkan.") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showDeleteConfirm = false
+                        current?.let { vm.deleteWithUndo(it) }
+                        onSaved()
+                    }
+                ) {
+                    Text("Hapus")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteConfirm = false }) {
+                    Text("Batal")
+                }
+            }
+        )
+    }
+
     Scaffold(
         modifier = Modifier.imePadding(),
         topBar = {
             TopAppBar(
-                title = { Text(if (isEdit) "Edit Transaksi" else "Transaksi Baru") },
+                title = {
+                    Text(
+                        when {
+                            isEdit -> "Edit Transaksi"
+                            isDuplicate -> "Duplikat Transaksi"
+                            else -> "Transaksi Baru"
+                        }
+                    )
+                },
                 navigationIcon = {
                     IconButton(onClick = onBack) {
                         Icon(Icons.Default.ArrowBack, contentDescription = "Kembali")
+                    }
+                },
+                actions = {
+                    if (isEdit && current != null) {
+                        TextButton(onClick = { current?.let { onDuplicate(it.id) } }) {
+                            Text("Duplikat")
+                        }
                     }
                 }
             )
@@ -332,12 +386,7 @@ fun AddEditScreen(
                 ) {
                     if (isEdit) {
                         OutlinedButton(
-                            onClick = {
-                                scope.launch {
-                                    current?.let { vm.delete(it) }
-                                    onSaved()
-                                }
-                            },
+                            onClick = { showDeleteConfirm = true },
                             modifier = Modifier.weight(0.35f)
                         ) {
                             Text("Hapus")
@@ -363,7 +412,7 @@ fun AddEditScreen(
                 .padding(16.dp)
                 .padding(bottom = 24.dp)
         ) {
-            if (transactionId != null && loaded && current == null) {
+            if (sourceId != null && loaded && current == null) {
                 Text("Transaksi tidak ditemukan.", color = MaterialTheme.colorScheme.error)
                 return@Column
             }
@@ -378,7 +427,7 @@ fun AddEditScreen(
                     modifier = Modifier.weight(1f),
                     onClick = {
                         type = 1
-                        categoryKey = "pendapatan"
+                        categoryKey = categoriesFor(1, categories).firstOrNull()?.key ?: "pendapatan"
                     }
                 )
                 TypeCard(
@@ -389,7 +438,7 @@ fun AddEditScreen(
                     modifier = Modifier.weight(1f),
                     onClick = {
                         type = -1
-                        categoryKey = "sewa"
+                        categoryKey = categoriesFor(-1, categories).firstOrNull()?.key ?: "sewa"
                     }
                 )
             }
@@ -415,7 +464,7 @@ fun AddEditScreen(
             )
 
             FieldLabel("Kategori")
-            categoriesFor(type).chunked(2).forEach { rowItems ->
+            categoriesFor(type, categories).chunked(2).forEach { rowItems ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -554,85 +603,6 @@ fun AddEditScreen(
                 text = "Data tersimpan otomatis ke perangkat dan langsung mengupdate ringkasan.",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-    }
-}
-
-@Composable
-private fun FieldLabel(text: String) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.titleSmall,
-        fontWeight = FontWeight.SemiBold,
-        modifier = Modifier.padding(top = 16.dp, bottom = 8.dp)
-    )
-}
-
-@Composable
-private fun TypeCard(
-    selected: Boolean,
-    emoji: String,
-    label: String,
-    color: Color,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
-) {
-    val container = if (selected) color else MaterialTheme.colorScheme.surfaceVariant
-    val content = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
-    Card(
-        modifier = modifier
-            .clickable(onClick = onClick)
-            .height(72.dp),
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = container)
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
-        ) {
-            Text(text = emoji, fontSize = 18.sp)
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelLarge,
-                color = content,
-                fontWeight = FontWeight.SemiBold
-            )
-        }
-    }
-}
-
-@Composable
-private fun CategoryCard(
-    category: id.zoldy.kantorkeuangan.model.Category,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val color = Color(category.colorArgb)
-    Card(
-        modifier = modifier
-            .clickable(onClick = onClick)
-            .padding(vertical = 4.dp),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = if (selected) color.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
-        ),
-        border = if (selected) androidx.compose.foundation.BorderStroke(2.dp, color) else null
-    ) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text(text = category.emoji, fontSize = 20.sp)
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = category.label,
-                style = MaterialTheme.typography.labelSmall,
-                textAlign = TextAlign.Center,
-                maxLines = 2,
-                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
             )
         }
     }
