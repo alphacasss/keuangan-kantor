@@ -106,6 +106,22 @@ class ReceiptStore(appContext: Context) {
 
     fun get(name: String): File? = fileFor(name)
 
+    fun allFiles(): List<File> = receiptsDir.listFiles()?.filter { it.isFile } ?: emptyList()
+
+    fun clearAll() {
+        allFiles().forEach { it.delete() }
+    }
+
+    fun writeBytes(name: String, bytes: ByteArray): Boolean {
+        if (name.isBlank() || name.contains('/') || name.contains('\\')) return false
+        return try {
+            File(receiptsDir, name).writeBytes(bytes)
+            true
+        } catch (e: Exception) {
+            false
+        }
+    }
+
     private fun fileFor(name: String?): File? {
         if (name.isNullOrBlank() || name.contains('/') || name.contains('\\')) return null
         val file = File(receiptsDir, name)
