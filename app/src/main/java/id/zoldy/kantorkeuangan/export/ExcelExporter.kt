@@ -2,6 +2,7 @@ package id.zoldy.kantorkeuangan.export
 
 import id.zoldy.kantorkeuangan.data.Transaction
 import id.zoldy.kantorkeuangan.model.Category
+import id.zoldy.kantorkeuangan.model.allCategories
 import id.zoldy.kantorkeuangan.model.categoryByKey
 import id.zoldy.kantorkeuangan.util.ReceiptStore
 import org.apache.poi.ss.usermodel.BorderStyle
@@ -35,7 +36,8 @@ object ExcelExporter {
         out: OutputStream,
         month: YearMonth,
         all: List<Transaction>,
-        receiptsDir: File
+        receiptsDir: File,
+        categories: List<Category> = allCategories
     ) {
         val from = month.atDay(1).toEpochDay()
         val to = month.atEndOfMonth().toEpochDay()
@@ -47,11 +49,11 @@ object ExcelExporter {
         XSSFWorkbook().use { wb ->
             val s = Styles(wb)
             val rekap = wb.createSheet("Rekap")
-            writeRekap(wb, s, rekap, month, monthItems)
+            writeRekap(wb, s, rekap, month, monthItems, categories)
             val kategori = wb.createSheet("Kategori")
-            writeKategori(s, kategori, month, monthItems)
+            writeKategori(s, kategori, month, monthItems, categories)
             val detail = wb.createSheet("Transaksi")
-            writeDetail(wb, s, detail, allSorted, receiptsDir)
+            writeDetail(wb, s, detail, allSorted, receiptsDir, categories)
 
             (wb as XSSFWorkbook).properties.coreProperties.apply {
                 setSubjectProperty("Rekap keuangan kantor")
@@ -69,7 +71,8 @@ object ExcelExporter {
         s: Styles,
         sheet: org.apache.poi.ss.usermodel.Sheet,
         month: YearMonth,
-        items: List<Transaction>
+        items: List<Transaction>,
+        categories: List<Category>
     ) {
         sheet.setColumnWidth(0, 5 * 256)
         sheet.setColumnWidth(1, 13 * 256)
@@ -136,7 +139,7 @@ object ExcelExporter {
             val rowIndex = 10 + index
             val row = sheet.createRow(rowIndex)
             val date = LocalDate.ofEpochDay(tx.dateEpochDay)
-            val category = categoryByKey(tx.category)
+            val category = categoryByKey(tx.category, categories)
             val isIncome = tx.type > 0
             running += if (isIncome) tx.amount else -tx.amount
 
@@ -217,7 +220,8 @@ object ExcelExporter {
         s: Styles,
         sheet: org.apache.poi.ss.usermodel.Sheet,
         month: YearMonth,
-        items: List<Transaction>
+        items: List<Transaction>,
+        categories: List<Category>
     ) {
         sheet.setColumnWidth(0, 26 * 256)
         sheet.setColumnWidth(1, 16 * 256)
@@ -247,7 +251,7 @@ object ExcelExporter {
 
         val groups = items.groupBy { it.category to it.type }.map { (key, list) ->
             CatGroup(
-                category = categoryByKey(key.first),
+                category = categoryByKey(key.first, categories),
                 type = key.second,
                 total = list.sumOf { it.amount },
                 count = list.size
@@ -317,7 +321,8 @@ object ExcelExporter {
         s: Styles,
         sheet: org.apache.poi.ss.usermodel.Sheet,
         items: List<Transaction>,
-        receiptsDir: File
+        receiptsDir: File,
+        categories: List<Category>
     ) {
         sheet.setColumnWidth(0, 5 * 256)
         sheet.setColumnWidth(1, 13 * 256)
@@ -362,7 +367,7 @@ object ExcelExporter {
                 cellStyle = s.date
             }
             row.createCell(2).apply {
-                setCellValue(categoryByKey(tx.category).label)
+                setCellValue(categoryByKey(tx.category, categories).label)
                 cellStyle = s.text
             }
             row.createCell(3).apply {

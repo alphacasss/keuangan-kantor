@@ -8,6 +8,8 @@ import java.nio.file.Files
 import java.time.LocalDate
 import java.time.YearMonth
 import id.zoldy.kantorkeuangan.data.Transaction
+import id.zoldy.kantorkeuangan.model.Category
+import id.zoldy.kantorkeuangan.model.allCategories
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -112,6 +114,32 @@ class ExcelExporterTest {
         XSSFWorkbook(ByteArrayInputStream(out.toByteArray())).use { wb ->
             assertEquals(3, wb.numberOfSheets)
             assertEquals(null, wb.getSheetAt(2).drawingPatriarch)
+        }
+    }
+
+    @Test
+    fun `kategori kustom memakai label di sheet transaksi`() {
+        val base = LocalDate.of(2026, 12, 1).toEpochDay()
+        val data = listOf(
+            tx(1, type = -1, amount = 20_000, category = "custom_parkir", note = "Parkir", day = base)
+        )
+        val categories = allCategories + Category(
+            key = "custom_parkir",
+            label = "Parkir",
+            emoji = "🅿️",
+            colorArgb = 0xFF112233.toInt(),
+            type = -1
+        )
+        val out = ByteArrayOutputStream()
+        val tempDir = Files.createTempDirectory("struk-custom").toFile()
+        ExcelExporter.write(out, YearMonth.of(2026, 12), data, tempDir, categories = categories)
+        XSSFWorkbook(ByteArrayInputStream(out.toByteArray())).use { wb ->
+            val detail = wb.getSheetAt(2)
+            assertEquals("Parkir", detail.getRow(4).getCell(2).stringCellValue)
+            val rekap = wb.getSheetAt(0)
+            assertEquals("Parkir", rekap.getRow(10).getCell(2).stringCellValue)
+            val kategori = wb.getSheetAt(1)
+            assertEquals("Parkir", kategori.getRow(4).getCell(0).stringCellValue)
         }
     }
 

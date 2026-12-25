@@ -47,6 +47,7 @@ private val XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadshe
 fun ExportScreen(vm: FinanceViewModel) {
     val month by vm.month.collectAsStateWithLifecycle()
     val all by vm.allTransactions.collectAsStateWithLifecycle()
+    val categories by vm.categories.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -71,6 +72,7 @@ fun ExportScreen(vm: FinanceViewModel) {
         val name = pendingName
         val monthSnapshot = vm.month.value
         val allSnapshot = vm.allTransactions.value
+        val categoriesSnapshot = vm.categories.value
         scope.launch {
             busy = true
             val ok = withContext(Dispatchers.IO) {
@@ -82,7 +84,8 @@ fun ExportScreen(vm: FinanceViewModel) {
                             it,
                             monthSnapshot,
                             allSnapshot,
-                            File(context.filesDir, "receipts")
+                            File(context.filesDir, "receipts"),
+                            categoriesSnapshot
                         )
                     }
                     true
@@ -143,6 +146,7 @@ fun ExportScreen(vm: FinanceViewModel) {
                     ExportLine("Periode", bulan(month))
                     ExportLine("Transaksi periode", "$monthTxs transaksi")
                     ExportLine("Semua data", "${all.size} transaksi")
+                    ExportLine("Kategori", "${categories.size} kategori")
                     Spacer(Modifier.height(12.dp))
                     Text(
                         text = "Rekap: ringkasan, detail per tanggal, saldo kumulatif, total.\n" +
