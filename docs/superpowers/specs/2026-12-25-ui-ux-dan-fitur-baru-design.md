@@ -165,7 +165,7 @@ CREATE TABLE IF NOT EXISTS custom_categories (categoryKey TEXT NOT NULL, label T
 - Hapus baris "Versi", "Cek update", "Auto-update", "Diperbarui" dari dashboard (pindah ke tab Atur).
 - `MonthSelector` di `UiComponents.kt`: ganti teks `‹`/`›` dengan `IconButton` (ikon panah kiri/kanan dari core, ukuran sentuh 48dp), bulan di tengah.
 - Kartu saldo: tambah baris perbandingan bulan lalu memakai `allTransactions` (bulan terpilih vs bulan sebelumnya): "Pemasukan +8% · Pengeluaran -12% dari bulan lalu" (pakai `percentChange`/`formatChange`; bila data bulan lalu kosong tampil "Belum ada data bulan lalu").
-- **Anggaran bulan ini** (tampil hanya bila ada budget): banner peringatan bila ada kategori OVER ("⚠️ N kategori melewati anggaran"); daftar kategori ber-anggaran dengan progress bar berwarna (SAFE = hijau/primary, WARNING = amber, OVER = error), teks "Rp terpakai dari Rp limit" dan "Sisa Rp X" / "Lewat Rp X".
+- **Anggaran** (tampil hanya bila ada budget): mengikuti bulan yang dipilih di `MonthSelector` (sama seperti grafik dan perbandingan), memakai transaksi bulan itu. Judul "Anggaran" + subtitle `bulan(month)`. Banner peringatan bila ada kategori OVER ("⚠️ N kategori melewati anggaran"); daftar kategori ber-anggaran dengan progress bar berwarna (SAFE = hijau/primary, WARNING = amber, OVER = error), teks "Rp terpakai dari Rp limit" dan "Sisa Rp X" / "Lewat Rp X".
 - **Grafik**: satu kartu dengan toggle chip "7 hari" / "6 bulan". Mode 7 hari = `MiniBarChart` yang sudah ada; mode 6 bulan = `MonthlyBarChart` baru (Canvas gaya sama, 6 bulan berakhir di bulan terpilih, label `bulanPendek`, data dari `monthlyPoints`).
 - Ringkasan kategori & transaksi terakhir memakai daftar kategori dinamis (`vm.categories`).
 - Kartu ringkasan lebih lega (padding 20dp, jarak antar bagian konsisten).
@@ -204,6 +204,8 @@ CREATE TABLE IF NOT EXISTS custom_categories (categoryKey TEXT NOT NULL, label T
 - Saat membuat template baru: `lastRunMonth = initialLastRunMonth(dayOfMonth, LocalDate.now())` sehingga tidak ada transaksi mundur yang tiba-tiba dibuat; mulai berjalan bulan ini (bila tanggal belum lewat) atau bulan depan.
 - `FinanceViewModel.runDueRecurring()`: di `Dispatchers.IO`, ambil template aktif, untuk tiap template hitung `dueMonths(...)`; dalam `db.withTransaction` insert transaksi untuk tiap bulan jatuh tempo (tanggal = `scheduledDate`, `createdAt = now`, `receiptFile = null`) dan update `lastRunMonth` ke bulan terakhir yang dibuat. Kembalikan jumlah transaksi yang dibuat; bila > 0 set pesan sekali tampil "N transaksi berulang dicatat" (ditampilkan sebagai snackbar di `MainScreen`).
 - Menghapus template tidak menghapus transaksi yang sudah dibuat.
+- **Jeda (nonaktif) melewati bulan yang terlewat:** saat template dinonaktifkan lalu diaktifkan lagi, `lastRunMonth` di-reset dengan `initialLastRunMonth(dayOfMonth, today)` sehingga bulan-bulan saat jeda tidak dibuat susulan; template lanjut ke jadwal berikutnya.
+- **Mengubah tanggal template** tidak mengubah `lastRunMonth`. Bila tanggal baru sudah lewat di bulan ini dan template belum berjalan bulan ini, transaksi bulan ini dibuat saat pengecekan berikutnya; bila sudah berjalan bulan ini, perubahan berlaku bulan depan.
 
 ### 10. Backup & Restore (`ui/BackupScreen.kt`, `backup/BackupManager.kt`)
 
@@ -211,12 +213,14 @@ CREATE TABLE IF NOT EXISTS custom_categories (categoryKey TEXT NOT NULL, label T
 - **Buat Backup**: `CreateDocument("application/zip")`, nama saran `KeuanganKantor_backup_yyyyMMdd_HHmm.zip`. `BackupManager.export(uri)` di IO: kumpulkan data via DAO, encode `backup.json` (`BackupCodec.encode`), tambahkan file struk dari `filesDir/receipts/` (semua file yang direferensikan transaksi; abaikan `pending_*`), tulis zip ke `contentResolver.openOutputStream(uri)`.
 - **Restore**: `OpenDocument(arrayOf("application/zip", "application/octet-stream", "*/*"))` → `AlertDialog` konfirmasi ("Ganti semua data sekarang?") → `BackupManager.import(uri)` di IO: baca zip, ambil `backup.json`, `BackupCodec.decode` (gagal → pesan error, data lama tidak disentuh), lalu dalam `db.withTransaction`: hapus semua isi 4 tabel dan insert data backup (id dipertahankan). Untuk struk: hapus semua file di `receipts/` lalu ekstrak entri `receipts/<nama>` (hanya nama file valid tanpa separator path). Setelah sukses: `vm.clearPendingUndo()`; tampilkan snackbar "Data dipulihkan: N transaksi". Bila gagal di tengah, transaksi DB di-rollback; file struk sebaiknya diekstrak ke folder sementara lalu ditukar setelah DB sukses (atau minimal: validasi zip & JSON dulu sebelum menghapus apa pun).
 - `BackupManager` menerima `Context`, `AppDatabase`/DAO, dan `ReceiptStore`; `ReceiptStore` dapat helper `allFiles()`, `clearAll()`, `writeBytes(name, bytes)`.
+- **Template berulang setelah restore tidak mengejar bulan yang terlewat:** setelah data backup dimasukkan, setiap template di-set `lastRunMonth = initialLastRunMonth(dayOfMonth, LocalDate.now())` (dihitung ulang, bukan disalin dari backup), sehingga tidak ada ledakan transaksi susulan dan jadwal lanjut ke jatuh tempo berikutnya.
+- **Struk yang hilang tidak menggagalkan restore:** saat backup, file struk yang tidak ada di disk dilewati. Saat restore, bila `backup.json` merujuk nama struk yang tidak ada di zip, transaksi tetap dipulihkan dengan `receiptFile = null`; hasil restore menyertakan peringatan "N struk tidak ditemukan di backup". Data keuangan tidak pernah ditolak hanya karena foto hilang.
 
 ### 11. Kategori Kustom (`ui/CategoriesScreen.kt`)
 
 - Judul "Kategori", dua bagian/tab: Pemasukan dan Pengeluaran.
 - Kategori bawaan tampil dengan label "Bawaan" (tidak bisa diedit/dihapus).
-- Kategori kustom: bisa diedit (nama, emoji, warna) dan dihapus. Hapus ditolak bila `countTransactionsForCategory(key) > 0` dengan pesan "Kategori masih dipakai N transaksi".
+- Kategori kustom: bisa diedit (nama, emoji, warna) dan dihapus. Hapus ditolak bila kategori dipakai transaksi (`countTransactionsForCategory(key) > 0`, pesan "Kategori masih dipakai N transaksi") atau dipakai template transaksi berulang (pesan "Kategori masih dipakai transaksi berulang"). Bila hanya dipakai anggaran, anggaran kategori itu ikut dihapus saat kategori dihapus (tanpa konfirmasi tambahan).
 - Tambah/edit lewat dialog: Jenis (hanya saat tambah), Nama (wajib, maks 30), Emoji (pilih dari daftar preset ~16 emoji), Warna (palet preset ~8 warna). Key baru = `"custom_" + UUID.randomUUID()`.
 - `FinanceViewModel.categories: StateFlow<List<Category>>` = `mergeCategories(custom)` dari `observeCustomCategories()`.
 - Semua layar (Dashboard, Transactions, AddEdit, Budgets, Recurring, Report, Export) memakai daftar dinamis. `ExcelExporter.write` mendapat parameter `categories: List<Category>` (ganti pemakaian `categoryByKey(tx.category)` di dalamnya); `ExportScreen` mengirim `vm.categories.value`; test exporter disesuaikan.
@@ -243,6 +247,15 @@ CREATE TABLE IF NOT EXISTS custom_categories (categoryKey TEXT NOT NULL, label T
 - Test baru: `BudgetMathTest`, `MonthComparisonTest`, `RecurringScheduleTest`, `ReportMathTest`, `BackupCodecTest`, `CategoryMergeTest`, `TransactionFilterTest`, perluasan `AppDatabaseMigrationTest` (SQL migrasi 2→3), update `ExcelExporterTest` untuk parameter kategori.
 - Verifikasi: `.\gradlew.bat test assembleDebug`, lalu `assembleRelease` saat rilis.
 - Rilis: commit + push `main`, buat GitHub release `v1.3.0` + upload `Keuangan-Kantor-v1.3.0.apk` (pola yang sama dengan rilis sebelumnya).
+
+## Keputusan yang saya ambil (hasil builder check)
+
+1. Anggaran di dashboard mengikuti bulan yang dipilih di `MonthSelector`.
+2. Jeda template berulang melewati bulan yang terlewat; mengaktifkan lagi menjadwalkan dari jatuh tempo berikutnya.
+3. Mengubah tanggal template tidak memundurkan jadwal; bila tanggal baru sudah lewat dan belum berjalan bulan ini, langsung dibuat bulan ini.
+4. Restore backup tidak mengejar bulan terlewat untuk template berulang; `lastRunMonth` dihitung ulang dari hari ini.
+5. Hapus kategori kustom ditolak bila dipakai transaksi atau template berulang; anggaran kategori ikut terhapus bila hanya dipakai anggaran.
+6. Struk yang hilang saat backup/restore tidak menggagalkan proses; transaksi dipulihkan dengan `receiptFile = null` dan peringatan jumlah struk hilang.
 
 ## Yang diserahkan ke builder
 
