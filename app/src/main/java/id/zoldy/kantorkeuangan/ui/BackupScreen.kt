@@ -98,12 +98,18 @@ fun BackupScreen(vm: FinanceViewModel, onBack: () -> Unit) {
                 TextButton(
                     onClick = {
                         pendingRestoreUri = null
+                        // Selesaikan undo tertunda sebelum restore dimulai agar snackbar lama
+                        // tidak bisa menyisipkan transaksi ke database hasil restore.
+                        vm.beginRestore()
                         scope.launch {
                             busy = true
-                            val result = manager.importFrom(uri)
-                            busy = false
+                            val result = try {
+                                manager.importFrom(uri)
+                            } finally {
+                                vm.endRestore()
+                                busy = false
+                            }
                             if (result != null) {
-                                vm.clearPendingUndo()
                                 showMessage(
                                     "Data dipulihkan: ${result.transactions} transaksi" +
                                         if (result.missingReceipts > 0) {

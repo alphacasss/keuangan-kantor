@@ -113,7 +113,7 @@ class ReceiptStore(appContext: Context) {
     }
 
     fun writeBytes(name: String, bytes: ByteArray): Boolean {
-        if (name.isBlank() || name.contains('/') || name.contains('\\')) return false
+        if (!isSafeName(name)) return false
         return try {
             File(receiptsDir, name).writeBytes(bytes)
             true
@@ -122,8 +122,40 @@ class ReceiptStore(appContext: Context) {
         }
     }
 
+    /** Folder sementara di luar receipts/ untuk menampung hasil ekstrak backup. */
+    fun createStagingDir(): File? {
+        val parent = receiptsDir.parentFile ?: return null
+        val dir = File(parent, "receipts_staging_${UUID.randomUUID()}")
+        if (dir.mkdirs()) return dir
+        dir.deleteRecursively()
+        return null
+    }
+
+    /** Tukar isi receipts/ dengan folder staging; folder lama dipulihkan bila rename gagal. */
+    fun swapFromStaging(stagingDir: File): Boolean {
+        if (!stagingDir.isDirectory) return false
+        val parent = receiptsDir.parentFile ?: return false
+        val backupDir = File(parent, "receipts_old_${UUID.randomUUID()}")
+        val hadCurrent = receiptsDir.exists()
+        if (hadCurrent && !receiptsDir.renameTo(backupDir)) return false
+        if (!stagingDir.renameTo(receiptsDir)) {
+            if (hadCurrent) backupDir.renameTo(receiptsDir) else receiptsDir.mkdirs()
+            return false
+        }
+        if (hadCurrent) backupDir.deleteRecursively()
+        return true
+    }
+
+    private fun isSafeName(name: String): Boolean =
+        name.isNotBlank() &&
+            name != "." &&
+            name != ".." &&
+            !name.contains('/') &&
+            !name.contains('\\') &&
+            !name.contains('\u0000')
+
     private fun fileFor(name: String?): File? {
-        if (name.isNullOrBlank() || name.contains('/') || name.contains('\\')) return null
+        if (name == null || !isSafeName(name)) return null
         val file = File(receiptsDir, name)
         return if (file.isFile) file else null
     }

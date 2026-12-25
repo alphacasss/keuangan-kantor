@@ -57,24 +57,27 @@ class FinanceRepository(
     suspend fun applyRecurring(template: RecurringTransaction, months: List<YearMonth>): Int {
         if (months.isEmpty()) return 0
         val now = System.currentTimeMillis()
-        db.withTransaction {
+        return db.withTransaction {
+            val current = dao.recurringById(template.id) ?: return@withTransaction 0
+            if (!current.active) return@withTransaction 0
+            val updated = dao.updateRecurringLastRunMonth(current.id, months.last().toString())
+            if (updated == 0) return@withTransaction 0
             months.forEach { month ->
-                val date = scheduledDate(month, template.dayOfMonth)
+                val date = scheduledDate(month, current.dayOfMonth)
                 dao.insert(
                     Transaction(
-                        type = template.type,
-                        amount = template.amount,
-                        category = template.category,
-                        note = template.note,
+                        type = current.type,
+                        amount = current.amount,
+                        category = current.category,
+                        note = current.note,
                         dateEpochDay = date.toEpochDay(),
                         createdAt = now,
                         receiptFile = null
                     )
                 )
             }
-            dao.updateRecurring(template.copy(lastRunMonth = months.last().toString()))
+            months.size
         }
-        return months.size
     }
 
     // ------------------------------------------------------ Custom category

@@ -180,26 +180,30 @@ fun CategoriesScreen(vm: FinanceViewModel, onBack: () -> Unit) {
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.padding(top = 14.dp, bottom = 6.dp)
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        COLOR_PRESETS.forEach { option ->
-                            val selected = color == option
-                            Box(
-                                modifier = Modifier
-                                    .size(30.dp)
-                                    .background(Color(option), CircleShape)
-                                    .then(
-                                        if (selected) {
-                                            Modifier.border(
-                                                3.dp,
-                                                MaterialTheme.colorScheme.onSurface,
-                                                CircleShape
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        COLOR_PRESETS.chunked(4).forEach { rowColors ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                rowColors.forEach { option ->
+                                    val selected = color == option
+                                    Box(
+                                        modifier = Modifier
+                                            .size(30.dp)
+                                            .background(Color(option), CircleShape)
+                                            .then(
+                                                if (selected) {
+                                                    Modifier.border(
+                                                        3.dp,
+                                                        MaterialTheme.colorScheme.onSurface,
+                                                        CircleShape
+                                                    )
+                                                } else {
+                                                    Modifier
+                                                }
                                             )
-                                        } else {
-                                            Modifier
-                                        }
+                                            .clickable { color = option }
                                     )
-                                    .clickable { color = option }
-                            )
+                                }
+                            }
                         }
                     }
                 }

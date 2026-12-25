@@ -67,6 +67,9 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
 
     private val recurringMutex = Mutex()
 
+    @Volatile
+    private var restoring = false
+
     fun clearNotice() {
         _notice.value = null
     }
@@ -101,6 +104,7 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun undoDelete() {
+        if (restoring) return
         val tx = _pendingUndo.value ?: return
         _pendingUndo.value = null
         viewModelScope.launch { repo.addWithId(tx) }
@@ -111,7 +115,19 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
     }
 
     fun clearPendingUndo() {
-        viewModelScope.launch { commitPendingDelete() }
+        _pendingUndo.value = null
+    }
+
+    /** Dipanggil sebelum restore; batalkan undo tertunda dan hapus struk transaksi yang sudah terhapus. */
+    fun beginRestore() {
+        restoring = true
+        val pending = _pendingUndo.value
+        clearPendingUndo()
+        receiptStore.delete(pending?.receiptFile)
+    }
+
+    fun endRestore() {
+        restoring = false
     }
 
     private suspend fun commitPendingDelete() {

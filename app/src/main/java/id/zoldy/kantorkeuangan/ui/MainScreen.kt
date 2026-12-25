@@ -205,7 +205,13 @@ fun MainScreen(vm: FinanceViewModel = viewModel()) {
                     transactionId = null,
                     duplicateId = duplicateId.takeIf { it != 0L },
                     onBack = { nav.popBackStack() },
-                    onSaved = { nav.popBackStack() },
+                    onSaved = {
+                        // Setelah duplikat disimpan, kembali ke layar sebelum edit sumber.
+                        if (nav.previousBackStackEntry?.destination?.route == "edit/{id}") {
+                            nav.popBackStack()
+                        }
+                        nav.popBackStack()
+                    },
                     onDuplicate = { nav.navigate("add?duplicateId=$it") }
                 )
             }

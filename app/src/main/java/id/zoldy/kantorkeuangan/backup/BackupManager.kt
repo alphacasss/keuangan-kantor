@@ -8,6 +8,8 @@ import id.zoldy.kantorkeuangan.recurring.initialLastRunMonth
 import id.zoldy.kantorkeuangan.util.ReceiptStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
 import java.time.LocalDate
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
@@ -38,7 +40,7 @@ class BackupManager(
                 data.transactions.mapNotNull { it.receiptFile }.distinct().forEach { name ->
                     val file = receiptStore.get(name) ?: return@forEach
                     zip.putNextEntry(ZipEntry("receipts/$name"))
-                    zip.write(file.readBytes())
+                    file.inputStream().use { input -> input.copyTo(zip) }
                     zip.closeEntry()
                 }
             }
@@ -47,26 +49,45 @@ class BackupManager(
     }
 
     suspend fun importFrom(uri: Uri): RestoreResult? = withContext(Dispatchers.IO) {
-        runCatching {
-            val entries = mutableMapOf<String, ByteArray>()
+        var staging: File? = null
+        var swapped = false
+        try {
+            val stage = receiptStore.createStagingDir() ?: return@withContext null
+            staging = stage
+            var json: String? = null
             context.contentResolver.openInputStream(uri)?.use { input ->
                 ZipInputStream(input).use { zip ->
                     var entry = zip.nextEntry
                     while (entry != null) {
-                        if (!entry.isDirectory) entries[entry.name] = zip.readBytes()
+                        if (!entry.isDirectory) {
+                            val name = entry.name
+                            when {
+                                name == "backup.json" -> {
+                                    json = zip.readBytes().toString(Charsets.UTF_8)
+                                }
+                                name.startsWith("receipts/") -> {
+                                    val receiptName = name.removePrefix("receipts/")
+                                    if (BackupCodec.isSafeReceiptName(receiptName)) {
+                                        val target = File(stage, receiptName)
+                                        FileOutputStream(target).use { out -> zip.copyTo(out) }
+                                    }
+                                }
+                            }
+                        }
+                        zip.closeEntry()
                         entry = zip.nextEntry
                     }
                 }
-            } ?: error("stream")
-            val json = entries["backup.json"]?.toString(Charsets.UTF_8) ?: return@runCatching null
-            val data = BackupCodec.decode(json) ?: return@runCatching null
-            val receiptEntries = entries.filterKeys { it.startsWith("receipts/") }
-                .mapKeys { it.key.removePrefix("receipts/") }
-                .filterKeys { it.isNotBlank() && !it.contains('/') && !it.contains('\\') }
+            } ?: return@withContext null
+            val data = json?.let { BackupCodec.decode(it) } ?: return@withContext null
             var missing = 0
             val restoredTx = data.transactions.map { tx ->
                 val name = tx.receiptFile
-                if (name != null && !receiptEntries.containsKey(name)) {
+                val staged = name
+                    ?.takeIf { BackupCodec.isSafeReceiptName(it) }
+                    ?.let { File(stage, it) }
+                    ?.takeIf { it.isFile && it.length() > 0L }
+                if (name != null && staged == null) {
                     missing++
                     tx.copy(receiptFile = null)
                 } else tx
@@ -86,9 +107,13 @@ class BackupManager(
                 dao.insertAllRecurring(restoredRecurring)
                 dao.insertAllCustomCategories(data.customCategories)
             }
-            receiptStore.clearAll()
-            receiptEntries.forEach { (name, bytes) -> receiptStore.writeBytes(name, bytes) }
+            if (!receiptStore.swapFromStaging(stage)) return@withContext null
+            swapped = true
             RestoreResult(restoredTx.size, missing)
-        }.getOrNull()
+        } catch (e: Exception) {
+            null
+        } finally {
+            if (!swapped) staging?.deleteRecursively()
+        }
     }
 }

@@ -19,6 +19,14 @@ data class BackupData(
 object BackupCodec {
     const val SCHEMA = 1
 
+    fun isSafeReceiptName(name: String): Boolean =
+        name.isNotBlank() &&
+            name != "." &&
+            name != ".." &&
+            !name.contains('/') &&
+            !name.contains('\\') &&
+            !name.contains('\u0000')
+
     fun encode(data: BackupData): String {
         val root = JSONObject()
         root.put("schema", SCHEMA)

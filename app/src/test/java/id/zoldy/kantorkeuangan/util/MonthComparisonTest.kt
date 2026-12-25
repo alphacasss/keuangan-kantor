@@ -14,5 +14,7 @@ class MonthComparisonTest {
         assertEquals("+50%", formatChange(50.0))
         assertEquals("-25%", formatChange(-25.0))
         assertEquals("0%", formatChange(0.0))
+        assertEquals("0%", formatChange(0.4))
+        assertEquals("0%", formatChange(-0.4))
     }
 }

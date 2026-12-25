@@ -73,6 +73,12 @@ interface FinanceDao {
     @Query("SELECT * FROM recurring WHERE active = 1")
     suspend fun activeRecurring(): List<RecurringTransaction>
 
+    @Query("SELECT * FROM recurring WHERE id = :id")
+    suspend fun recurringById(id: Long): RecurringTransaction?
+
+    @Query("UPDATE recurring SET lastRunMonth = :month WHERE id = :id AND active = 1")
+    suspend fun updateRecurringLastRunMonth(id: Long, month: String): Int
+
     @Insert
     suspend fun insertRecurring(template: RecurringTransaction): Long
 
