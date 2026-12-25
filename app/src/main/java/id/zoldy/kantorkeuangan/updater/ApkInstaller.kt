@@ -7,9 +7,6 @@ import android.os.Build
 import android.provider.Settings
 import androidx.core.content.FileProvider
 import java.io.File
-import java.io.IOException
-import java.net.HttpURLConnection
-import java.net.URL
 
 class ApkInstaller(private val context: Context) {
 
@@ -24,56 +21,12 @@ class ApkInstaller(private val context: Context) {
         onProgress: (Int) -> Unit = {}
     ): File {
         val target = File(context.cacheDir, "update.apk")
-        var connection: HttpURLConnection = (URL(info.apkUrl).openConnection() as HttpURLConnection)
-        try {
-            connection.instanceFollowRedirects = false
-            connection.connectTimeout = UpdatePolicy.CONNECT_TIMEOUT_MS
-            connection.readTimeout = UpdatePolicy.READ_TIMEOUT_MS
-            var redirects = 0
-            while (true) {
-                connection.requestMethod = "GET"
-                if (redirects == 0) {
-                    connection.setRequestProperty("Authorization", "Bearer $token")
-                }
-                connection.connect()
-                val code = connection.responseCode
-                when {
-                    code in 300..399 -> {
-                        val location = connection.getHeaderField("Location")
-                        connection.disconnect()
-                        if (location.isNullOrBlank()) throw IOException("redirect tanpa Location")
-                        connection = (URL(location).openConnection() as HttpURLConnection).apply {
-                            instanceFollowRedirects = false
-                            connectTimeout = UpdatePolicy.CONNECT_TIMEOUT_MS
-                            readTimeout = UpdatePolicy.READ_TIMEOUT_MS
-                        }
-                        redirects++
-                        check(redirects <= 5) { "redirect berlebihan" }
-                    }
-                    code == 200 -> break
-                    else -> throw IOException("HTTP $code")
-                }
-            }
-            val total = connection.contentLengthLong
-            var done = 0L
-            target.outputStream().use { out ->
-                connection.inputStream.use { input ->
-                    val buffer = ByteArray(64 * 1024)
-                    while (true) {
-                        val read = input.read(buffer)
-                        if (read == -1) break
-                        out.write(buffer, 0, read)
-                        done += read
-                        if (total > 0) onProgress(((done * 100) / total).toInt().coerceIn(0, 100))
-                    }
-                }
-            }
-            check(target.length() > 0) { "file kosong" }
-            check(UpdatePolicy.downloadComplete(total, done)) { "unduhan terpotong" }
-            return target
-        } finally {
-            runCatching { connection.disconnect() }
-        }
+        return ApkDownload.downloadTo(
+            apkUrl = info.apkUrl,
+            token = token,
+            target = target,
+            onProgress = onProgress
+        )
     }
 
     /** Buka Pengaturan izin install unknown-source untuk aplikasi ini. */
