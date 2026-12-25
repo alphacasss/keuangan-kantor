@@ -22,7 +22,8 @@ import java.time.YearMonth
 
 class FinanceViewModel(application: Application) : AndroidViewModel(application) {
 
-    private val repo = FinanceRepository(AppDatabase.get(application).financeDao())
+    private val db = AppDatabase.get(application)
+    private val repo = FinanceRepository(db.financeDao(), db)
     private val receiptStore = ReceiptStore(application.applicationContext)
 
     private val _month = MutableStateFlow(YearMonth.now())
