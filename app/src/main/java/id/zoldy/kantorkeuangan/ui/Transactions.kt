@@ -54,6 +54,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import id.zoldy.kantorkeuangan.data.Transaction
 import id.zoldy.kantorkeuangan.model.categoryByKey
 import id.zoldy.kantorkeuangan.util.bulan
+import id.zoldy.kantorkeuangan.util.matchesQuery
 import id.zoldy.kantorkeuangan.util.rupiahShort
 import id.zoldy.kantorkeuangan.util.tanggal
 import java.time.LocalDate
@@ -83,22 +84,20 @@ fun TransactionsScreen(
 ) {
     val month by vm.month.collectAsStateWithLifecycle()
     val txs by vm.transactions.collectAsStateWithLifecycle()
+    val categories by vm.categories.collectAsStateWithLifecycle()
 
     var query by rememberSaveable { mutableStateOf("") }
     var filter by rememberSaveable { mutableIntStateOf(0) }
 
-    val filtered = remember(txs, query, filter) {
-        val q = query.trim()
+    val filtered = remember(txs, query, filter, categories) {
         txs.filter { tx ->
             val typeOk = when (filter) {
                 1 -> tx.type > 0
                 2 -> tx.type < 0
                 else -> true
             }
-            val noteOk = q.isBlank() ||
-                categoryByKey(tx.category).label.contains(q, ignoreCase = true) ||
-                tx.note.contains(q, ignoreCase = true)
-            typeOk && noteOk
+            val label = categoryByKey(tx.category, categories).label
+            typeOk && matchesQuery(tx, query, label)
         }
     }
 
@@ -143,7 +142,7 @@ fun TransactionsScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(vertical = 8.dp),
-                placeholder = { Text("Cari kategori atau catatan") },
+                placeholder = { Text("Cari kategori, catatan, atau nominal") },
                 leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                 trailingIcon = {
                     if (query.isNotBlank()) {
@@ -210,7 +209,7 @@ fun TransactionsScreen(
                             is TransactionListEntry.DateHeader -> DateHeader(entry.date)
                             is TransactionListEntry.Item -> TransactionRow(
                                 tx = entry.transaction,
-                                category = categoryByKey(entry.transaction.category),
+                                category = categoryByKey(entry.transaction.category, categories),
                                 onClick = { onOpen(entry.transaction) }
                             )
                         }
