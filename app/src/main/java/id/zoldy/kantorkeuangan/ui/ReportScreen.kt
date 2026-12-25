@@ -307,7 +307,7 @@ private fun YearBarChart(points: List<MonthPoint>, modifier: Modifier = Modifier
         Row(Modifier.fillMaxWidth()) {
             points.forEach { point ->
                 Text(
-                    text = namaBulanPendek(point).take(1),
+                    text = namaBulanPendek(point),
                     modifier = Modifier.weight(1f),
                     textAlign = TextAlign.Center,
                     style = MaterialTheme.typography.labelSmall,
