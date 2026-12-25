@@ -210,6 +210,7 @@ fun TransactionsScreen(
                             is TransactionListEntry.DateHeader -> DateHeader(entry.date)
                             is TransactionListEntry.Item -> TransactionRow(
                                 tx = entry.transaction,
+                                category = categoryByKey(entry.transaction.category),
                                 onClick = { onOpen(entry.transaction) }
                             )
                         }
@@ -244,8 +245,7 @@ private fun DateHeader(date: LocalDate) {
 }
 
 @Composable
-fun TransactionRow(tx: Transaction, onClick: () -> Unit) {
-    val category = categoryByKey(tx.category)
+fun TransactionRow(tx: Transaction, category: id.zoldy.kantorkeuangan.model.Category, onClick: () -> Unit) {
     val money = financeColors()
     val isIncome = tx.type > 0
     val contentColor = if (isIncome) money.income else money.expense

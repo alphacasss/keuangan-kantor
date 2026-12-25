@@ -36,7 +36,10 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -49,13 +52,23 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import id.zoldy.kantorkeuangan.data.Budget
 import id.zoldy.kantorkeuangan.data.Transaction
 import id.zoldy.kantorkeuangan.model.Category
 import id.zoldy.kantorkeuangan.model.categoryByKey
+import id.zoldy.kantorkeuangan.report.MonthPoint
+import id.zoldy.kantorkeuangan.report.monthlyPoints
+import id.zoldy.kantorkeuangan.util.BudgetStatus
+import id.zoldy.kantorkeuangan.util.budgetProgress
+import id.zoldy.kantorkeuangan.util.budgetRemaining
+import id.zoldy.kantorkeuangan.util.budgetStatus
 import id.zoldy.kantorkeuangan.util.bulan
+import id.zoldy.kantorkeuangan.util.formatChange
+import id.zoldy.kantorkeuangan.util.percentChange
 import id.zoldy.kantorkeuangan.util.rupiah
 import id.zoldy.kantorkeuangan.util.rupiahShort
 import id.zoldy.kantorkeuangan.util.tanggalSingkat
+import java.time.YearMonth
 import java.time.LocalDate
 import java.time.format.TextStyle
 import java.util.Locale
@@ -69,8 +82,33 @@ fun DashboardScreen(
 ) {
     val month by vm.month.collectAsStateWithLifecycle()
     val txs by vm.transactions.collectAsStateWithLifecycle()
+    val allTransactions by vm.allTransactions.collectAsStateWithLifecycle()
+    val categories by vm.categories.collectAsStateWithLifecycle()
+    val budgets by vm.budgets.collectAsStateWithLifecycle()
     val summary = remember(txs) { summarize(txs) }
     val money = financeColors()
+    var chartMode by rememberSaveable { mutableIntStateOf(0) }
+
+    val previousSummary = remember(allTransactions, month) {
+        val previous = month.minusMonths(1)
+        val from = previous.atDay(1).toEpochDay()
+        val to = previous.atEndOfMonth().toEpochDay()
+        summarize(allTransactions.filter { it.dateEpochDay in from..to })
+    }
+
+    val spentByCategory = remember(txs) {
+        txs.filter { it.type < 0 }.groupBy { it.category }.mapValues { entry -> entry.value.sumOf { it.amount } }
+    }
+
+    val budgetRows = remember(budgets, categories) {
+        val order = categories.withIndex().associate { it.value.key to it.index }
+        budgets.sortedBy { order[it.category] ?: Int.MAX_VALUE }
+    }
+    val overBudgetCount = remember(budgetRows, spentByCategory) {
+        budgetRows.count { budget ->
+            budgetStatus(spentByCategory[budget.category] ?: 0L, budget.monthlyLimit) == BudgetStatus.OVER
+        }
+    }
 
     val chartDays = remember(txs, month) {
         val end = minOf(LocalDate.now(), month.atEndOfMonth())
@@ -84,11 +122,11 @@ fun DashboardScreen(
         }
     }
 
-    val categoryRows = remember(txs) {
+    val categoryRows = remember(txs, categories) {
         txs.groupBy { it.category to it.type }
             .map { (key, items) ->
                 CategoryRow(
-                    category = categoryByKey(key.first),
+                    category = categoryByKey(key.first, categories),
                     type = key.second,
                     total = items.sumOf { it.amount },
                     count = items.size
@@ -132,10 +170,39 @@ fun DashboardScreen(
 
             MonthSelector(month = month, onShift = vm::shiftMonth)
 
-            BalanceCard(summary = summary)
+            BalanceCard(summary = summary, previous = previousSummary)
+
+            if (budgetRows.isNotEmpty()) {
+                SectionTitle(title = "Anggaran", subtitle = bulan(month))
+                if (overBudgetCount > 0) {
+                    Card(
+                        modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.error.copy(alpha = 0.12f)
+                        ),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+                    ) {
+                        Text(
+                            text = "⚠️ $overBudgetCount kategori melewati anggaran",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                        )
+                    }
+                }
+                budgetRows.forEach { budget ->
+                    BudgetRowCard(
+                        budget = budget,
+                        category = categoryByKey(budget.category, categories),
+                        spent = spentByCategory[budget.category] ?: 0L
+                    )
+                }
+            }
 
             SectionTitle(
-                title = "Grafik 7 hari",
+                title = if (chartMode == 0) "Grafik 7 hari" else "Grafik 6 bulan",
                 subtitle = "Pemasukan vs pengeluaran"
             )
             Card(
@@ -144,7 +211,24 @@ fun DashboardScreen(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
             ) {
                 Column(Modifier.padding(14.dp)) {
-                    MiniBarChart(days = chartDays)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = chartMode == 0,
+                            onClick = { chartMode = 0 },
+                            label = { Text("7 hari") }
+                        )
+                        FilterChip(
+                            selected = chartMode == 1,
+                            onClick = { chartMode = 1 },
+                            label = { Text("6 bulan") }
+                        )
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    if (chartMode == 0) {
+                        MiniBarChart(days = chartDays)
+                    } else {
+                        MonthlyBarChart(points = monthlyPoints(allTransactions, month))
+                    }
                     Spacer(Modifier.height(8.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(
@@ -202,7 +286,7 @@ fun DashboardScreen(
                 )
             } else {
                 recent.forEach { tx ->
-                    TransactionRow(tx = tx, onClick = { onOpen(tx) })
+                    TransactionRow(tx = tx, category = categoryByKey(tx.category, categories), onClick = { onOpen(tx) })
                 }
                 if (txs.size > recent.size) {
                     Text(
@@ -236,7 +320,7 @@ fun CategoryRowCard(row: CategoryRow, maxTotal: Long) {
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
         Row(
-            modifier = Modifier.padding(12.dp),
+            modifier = Modifier.padding(14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
@@ -282,8 +366,65 @@ fun CategoryRowCard(row: CategoryRow, maxTotal: Long) {
 }
 
 @Composable
-fun BalanceCard(summary: Summary) {
+private fun BudgetRowCard(budget: Budget, category: Category, spent: Long) {
     val money = financeColors()
+    val status = budgetStatus(spent, budget.monthlyLimit)
+    val barColor = when (status) {
+        BudgetStatus.SAFE -> money.income
+        BudgetStatus.WARNING -> Color(0xFFD97706)
+        BudgetStatus.OVER -> MaterialTheme.colorScheme.error
+    }
+    val remaining = budgetRemaining(spent, budget.monthlyLimit)
+    Card(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
+    ) {
+        Column(Modifier.padding(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(36.dp)
+                        .background(Color(category.colorArgb).copy(alpha = 0.12f), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(text = category.emoji, fontSize = 16.sp)
+                }
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = category.label,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = "${rupiah(spent)} dari ${rupiah(budget.monthlyLimit)}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Text(
+                    text = if (remaining >= 0) "Sisa ${rupiah(remaining)}" else "Lewat ${rupiah(-remaining)}",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = barColor,
+                    textAlign = TextAlign.End
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            LinearProgressIndicator(
+                progress = { budgetProgress(spent, budget.monthlyLimit) },
+                modifier = Modifier.fillMaxWidth().height(6.dp),
+                color = barColor,
+                trackColor = barColor.copy(alpha = 0.14f)
+            )
+        }
+    }
+}
+
+@Composable
+fun BalanceCard(summary: Summary, previous: Summary? = null) {
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -329,6 +470,20 @@ fun BalanceCard(summary: Summary) {
                 value = if (summary.balance >= 0) "Surplus" else "Defisit",
                 valueColor = if (summary.balance >= 0) Color(0xFFBbf7d0) else Color(0xFFFca5a5)
             )
+            if (previous != null) {
+                Spacer(Modifier.height(8.dp))
+                val comparison = if (previous.income == 0L && previous.expense == 0L) {
+                    "Belum ada data bulan lalu"
+                } else {
+                    "Pemasukan ${formatChange(percentChange(summary.income, previous.income))} · " +
+                        "Pengeluaran ${formatChange(percentChange(summary.expense, previous.expense))} dari bulan lalu"
+                }
+                Text(
+                    text = comparison,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White.copy(alpha = 0.75f)
+                )
+            }
         }
     }
 }
@@ -450,6 +605,60 @@ fun MiniBarChart(days: List<DayPoint>, modifier: Modifier = Modifier) {
                 }
                 Text(
                     text = label,
+                    modifier = Modifier.weight(1f),
+                    textAlign = TextAlign.Center,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+private fun bulanChart(month: YearMonth): String {
+    val short = month.month.getDisplayName(TextStyle.SHORT, Locale("id", "ID")).take(3)
+    return "$short ${"%02d".format(month.year % 100)}"
+}
+
+@Composable
+fun MonthlyBarChart(points: List<MonthPoint>, modifier: Modifier = Modifier) {
+    val money = financeColors()
+    val maxValue = remember(points) {
+        (points.maxOfOrNull { maxOf(it.income, it.expense) } ?: 0L).coerceAtLeast(1L)
+    }
+    Column(modifier) {
+        Canvas(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(140.dp)
+        ) {
+            val slot = size.width / points.size.coerceAtLeast(1)
+            val barWidth = slot * 0.20f
+            points.forEachIndexed { index, point ->
+                val center = slot * index + slot / 2f
+                val incomeHeight = size.height * 0.78f * (point.income.toFloat() / maxValue)
+                val expenseHeight = size.height * 0.78f * (point.expense.toFloat() / maxValue)
+                val left = center - barWidth - slot * 0.04f
+                val right = center + slot * 0.04f
+                drawRoundRect(
+                    color = money.income,
+                    topLeft = Offset(left, size.height - incomeHeight),
+                    size = Size(barWidth, incomeHeight),
+                    cornerRadius = CornerRadius(3f, 3f)
+                )
+                drawRoundRect(
+                    color = money.expense,
+                    topLeft = Offset(right, size.height - expenseHeight),
+                    size = Size(barWidth, expenseHeight),
+                    cornerRadius = CornerRadius(3f, 3f)
+                )
+            }
+        }
+        Spacer(Modifier.height(2.dp))
+        Row(Modifier.fillMaxWidth()) {
+            points.forEach { point ->
+                Text(
+                    text = bulanChart(point.month),
                     modifier = Modifier.weight(1f),
                     textAlign = TextAlign.Center,
                     style = MaterialTheme.typography.labelSmall,
