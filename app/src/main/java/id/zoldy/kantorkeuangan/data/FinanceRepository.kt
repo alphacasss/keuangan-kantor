@@ -1,5 +1,7 @@
 package id.zoldy.kantorkeuangan.data
 
+import androidx.room.withTransaction
+import id.zoldy.kantorkeuangan.recurring.scheduledDate
 import kotlinx.coroutines.flow.Flow
 import java.time.YearMonth
 
@@ -51,6 +53,29 @@ class FinanceRepository(
     suspend fun updateRecurring(template: RecurringTransaction) = dao.updateRecurring(template)
 
     suspend fun deleteRecurring(template: RecurringTransaction) = dao.deleteRecurring(template)
+
+    suspend fun applyRecurring(template: RecurringTransaction, months: List<YearMonth>): Int {
+        if (months.isEmpty()) return 0
+        val now = System.currentTimeMillis()
+        db.withTransaction {
+            months.forEach { month ->
+                val date = scheduledDate(month, template.dayOfMonth)
+                dao.insert(
+                    Transaction(
+                        type = template.type,
+                        amount = template.amount,
+                        category = template.category,
+                        note = template.note,
+                        dateEpochDay = date.toEpochDay(),
+                        createdAt = now,
+                        receiptFile = null
+                    )
+                )
+            }
+            dao.updateRecurring(template.copy(lastRunMonth = months.last().toString()))
+        }
+        return months.size
+    }
 
     // ------------------------------------------------------ Custom category
 
