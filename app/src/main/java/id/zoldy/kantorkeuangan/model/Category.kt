@@ -5,7 +5,8 @@ data class Category(
     val label: String,
     val emoji: String,
     val colorArgb: Int,
-    val type: Int = 0
+    val type: Int = 0,
+    val createdAt: Long = 0L
 )
 
 val incomeCategories = listOf(

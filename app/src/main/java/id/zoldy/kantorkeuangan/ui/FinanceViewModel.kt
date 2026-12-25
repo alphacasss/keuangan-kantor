@@ -27,6 +27,8 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.YearMonth
@@ -62,6 +64,8 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
 
     private val _notice = MutableStateFlow<String?>(null)
     val notice: StateFlow<String?> = _notice.asStateFlow()
+
+    private val recurringMutex = Mutex()
 
     fun clearNotice() {
         _notice.value = null
@@ -122,15 +126,17 @@ class FinanceViewModel(application: Application) : AndroidViewModel(application)
 
     fun runDueRecurring() {
         viewModelScope.launch {
-            val created = withContext(Dispatchers.IO) {
-                val today = LocalDate.now()
-                var count = 0
-                repo.activeRecurring().forEach { template ->
-                    val last = template.lastRunMonth?.let { runCatching { YearMonth.parse(it) }.getOrNull() }
-                    val months = dueMonths(template.dayOfMonth, last, today)
-                    if (months.isNotEmpty()) count += repo.applyRecurring(template, months)
+            val created = recurringMutex.withLock {
+                withContext(Dispatchers.IO) {
+                    val today = LocalDate.now()
+                    var count = 0
+                    repo.activeRecurring().forEach { template ->
+                        val last = template.lastRunMonth?.let { runCatching { YearMonth.parse(it) }.getOrNull() }
+                        val months = dueMonths(template.dayOfMonth, last, today)
+                        if (months.isNotEmpty()) count += repo.applyRecurring(template, months)
+                    }
+                    count
                 }
-                count
             }
             if (created > 0) _notice.value = "$created transaksi berulang dicatat"
         }

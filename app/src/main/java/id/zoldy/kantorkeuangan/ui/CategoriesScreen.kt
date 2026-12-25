@@ -317,7 +317,8 @@ fun CategoriesScreen(vm: FinanceViewModel, onBack: () -> Unit) {
                         label = category.label,
                         emoji = category.emoji,
                         colorArgb = category.colorArgb,
-                        type = category.type
+                        type = category.type,
+                        createdAt = category.createdAt
                     )
                     CategoryListCard(
                         category = category,

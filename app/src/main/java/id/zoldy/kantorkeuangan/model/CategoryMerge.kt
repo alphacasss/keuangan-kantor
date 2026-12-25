@@ -8,7 +8,7 @@ fun mergeCategories(custom: List<CustomCategory>): List<Category> {
     return income + expense
 }
 
-fun CustomCategory.toCategory(): Category = Category(categoryKey, label, emoji, colorArgb, type)
+fun CustomCategory.toCategory(): Category = Category(categoryKey, label, emoji, colorArgb, type, createdAt)
 
 fun categoryByKey(key: String, categories: List<Category>): Category =
     categories.firstOrNull { it.key == key } ?: Category(key, key, "•", 0xFF475569.toInt())

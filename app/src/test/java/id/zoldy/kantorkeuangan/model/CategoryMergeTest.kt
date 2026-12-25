@@ -16,6 +16,7 @@ class CategoryMergeTest {
         assertTrue(merged.any { it.key == "custom_a" && it.type == 1 })
         assertTrue(merged.any { it.key == "custom_b" && it.type == -1 })
         assertEquals("Parkir", categoryByKey("custom_b", merged).label)
+        assertEquals(2L, categoryByKey("custom_b", merged).createdAt)
         assertEquals("custom_x", categoryByKey("custom_x", merged).label)
         assertEquals(1, categoriesFor(-1, merged).count { it.key.startsWith("custom_") })
         assertEquals(1, categoriesFor(1, merged).count { it.key.startsWith("custom_") })
