@@ -11,6 +11,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.filled.KeyboardArrowRight
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -18,6 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -48,12 +54,14 @@ fun summarize(list: List<Transaction>): Summary {
 data class FinanceColors(val income: Color, val expense: Color)
 
 @Composable
-fun financeColors(): FinanceColors =
-    if (isSystemInDarkTheme()) {
+fun financeColors(): FinanceColors {
+    val dark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    return if (dark) {
         FinanceColors(Color(0xFF4ADE80), Color(0xFFF87171))
     } else {
         FinanceColors(Color(0xFF15803D), Color(0xFFB91C1C))
     }
+}
 
 @Composable
 fun SectionTitle(title: String, modifier: Modifier = Modifier, subtitle: String? = null) {
@@ -75,11 +83,9 @@ fun MonthSelector(month: YearMonth, onShift: (Int) -> Unit, modifier: Modifier =
         modifier = modifier.fillMaxWidth().padding(vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(
-            text = "‹",
-            style = MaterialTheme.typography.headlineSmall,
-            modifier = Modifier.clickable { onShift(-1) }.padding(4.dp)
-        )
+        IconButton(onClick = { onShift(-1) }) {
+            Icon(Icons.Default.KeyboardArrowLeft, contentDescription = "Bulan sebelumnya")
+        }
         Text(
             text = bulan(month),
             modifier = Modifier.weight(1f),
@@ -87,11 +93,9 @@ fun MonthSelector(month: YearMonth, onShift: (Int) -> Unit, modifier: Modifier =
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.SemiBold
         )
-        Text(
-            text = "›",
-            style = MaterialTheme.typography.headlineSmall,
-            modifier = Modifier.clickable { onShift(1) }.padding(4.dp)
-        )
+        IconButton(onClick = { onShift(1) }) {
+            Icon(Icons.Default.KeyboardArrowRight, contentDescription = "Bulan berikutnya")
+        }
     }
 }
 

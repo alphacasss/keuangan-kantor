@@ -34,16 +34,9 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import android.widget.Toast
-import androidx.compose.ui.platform.LocalContext
-import id.zoldy.kantorkeuangan.BuildConfig
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -63,11 +56,7 @@ import id.zoldy.kantorkeuangan.util.bulan
 import id.zoldy.kantorkeuangan.util.rupiah
 import id.zoldy.kantorkeuangan.util.rupiahShort
 import id.zoldy.kantorkeuangan.util.tanggalSingkat
-import id.zoldy.kantorkeuangan.util.waktu
-import java.time.Instant
 import java.time.LocalDate
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.util.Locale
 
@@ -76,16 +65,12 @@ import java.util.Locale
 fun DashboardScreen(
     vm: FinanceViewModel,
     onAdd: () -> Unit,
-    onOpen: (Transaction) -> Unit,
-    updateVm: UpdateViewModel
+    onOpen: (Transaction) -> Unit
 ) {
     val month by vm.month.collectAsStateWithLifecycle()
     val txs by vm.transactions.collectAsStateWithLifecycle()
     val summary = remember(txs) { summarize(txs) }
     val money = financeColors()
-
-    var lastUpdated by remember { mutableStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(txs) { lastUpdated = System.currentTimeMillis() }
 
     val chartDays = remember(txs, month) {
         val end = minOf(LocalDate.now(), month.atEndOfMonth())
@@ -114,29 +99,6 @@ fun DashboardScreen(
 
     val recent = remember(txs) { txs.take(5) }
     val maxCategory = remember(categoryRows) { categoryRows.maxOfOrNull { it.total } ?: 1L }
-    val updatedText = remember(lastUpdated) { waktu(lastUpdated) }
-
-    val updateInfo by updateVm.available.collectAsStateWithLifecycle()
-    val updateMessage by updateVm.message.collectAsStateWithLifecycle()
-
-    LaunchedEffect(Unit) { updateVm.checkIfNeeded() }
-    val context = LocalContext.current
-    LaunchedEffect(updateMessage) {
-        val msg = updateMessage ?: return@LaunchedEffect
-        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-        updateVm.clearMessage()
-    }
-
-    val updateAvailable = updateInfo
-    if (updateAvailable != null) {
-        UpdateDialog(
-            info = updateAvailable,
-            onDownload = { updateVm.download() },
-            onSnooze = { updateVm.snooze() },
-            onOpenBrowser = { updateVm.openInBrowser() },
-            onDismiss = { updateVm.dismiss() }
-        )
-    }
 
     Scaffold(
         floatingActionButton = {
@@ -169,31 +131,6 @@ fun DashboardScreen(
             )
 
             MonthSelector(month = month, onShift = vm::shiftMonth)
-
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "Versi ${BuildConfig.VERSION_NAME}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(Modifier.weight(1f))
-                TextButton(onClick = { updateVm.checkIfNeeded(force = true) }) {
-                    Text("Cek update", style = MaterialTheme.typography.labelMedium)
-                }
-            }
-
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                AutoUpdatePill()
-                Spacer(Modifier.weight(1f))
-                Text(
-                    text = "Diperbarui $updatedText",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
 
             BalanceCard(summary = summary)
 
